@@ -576,9 +576,15 @@
             <div class="card-head">
               <div>
                 <span class="card-title">How These Tags Overlap (2D Venn Fit)</span>
-                <div class="card-hint">Real 2D boxes fitted to these tags' pairwise overlap rates · Hover a box for exact overlap numbers</div>
+                <div class="card-hint">2D shapes fitted to these tags' pairwise overlap rates · Hover a shape for exact overlap numbers</div>
               </div>
-              <span class="stat-chip" id="fusionVennStats"></span>
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <div class="pill-row" id="fusionShapePills">
+                  <button class="pill active" data-shape="blobs">Fourier Blobs</button>
+                  <button class="pill" data-shape="boxes">Boxes</button>
+                </div>
+                <span class="stat-chip" id="fusionVennStats"></span>
+              </div>
             </div>
             <div class="fusion-canvas-wrap">
               <canvas id="fusionCanvas"></canvas>
@@ -654,7 +660,11 @@
             </div>
             <div class="pill-row" id="vennTopicPills"></div>
           </div>
-          <div style="display:flex; align-items:center; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="pill-row" id="vennShapePills">
+              <button class="pill active" data-shape="blobs">Fourier Blobs</button>
+              <button class="pill" data-shape="boxes">Boxes</button>
+            </div>
             <span class="stat-chip" id="vennFitStats"></span>
           </div>
         </div>
@@ -918,6 +928,7 @@
     clusterQaOnly: false,
     dagQuery: "",
     mapMode: "tsne",
+    vennShape: "blobs",
     mapProvs: new Set(PROVIDERS),
     mapSearch: "",
   };
@@ -1310,12 +1321,15 @@
       </div>
     `;
 
-    // Fit real 2D Venn boxes to the selected fusion tags
+    // Fit real 2D Venn shapes to the selected fusion tags
     const fusionPicked = state.fusionIds.map(id => ({ id, role: "Input", pO: 1, pS: 1, iou: 1 }));
-    const fitRes = optimizeBoxes2D(fusionPicked);
+    const fitRes = optimizeVenn2D(fusionPicked);
     fusionVennState = { ...fitRes, coherence, hoveredTag: null };
+    const unit = state.vennShape === "blobs"
+      ? (fitRes.boxes.length === 1 ? "blob" : "blobs")
+      : (fitRes.boxes.length === 1 ? "box" : "boxes");
     document.getElementById("fusionVennStats").textContent =
-      `${fitRes.boxes.length} ${fitRes.boxes.length === 1 ? "box" : "boxes"} · avg fit error ${(fitRes.mae * 100).toFixed(1)}% · ${fitRes.fitMs}ms`;
+      `${fitRes.boxes.length} ${unit} · avg fit error ${(fitRes.mae * 100).toFixed(1)}% · ${fitRes.fitMs}ms`;
     drawFusionVenn();
 
     // Target projection pills
@@ -1648,13 +1662,498 @@
     if (picked.length < 12) takeDiverse(overlaps, 12 - picked.length, "Overlap");
     if (picked.length < 12) takeDiverse(parents, 12 - picked.length, "Parent");
 
-    const fitRes = optimizeBoxes2D(picked);
+    const fitRes = optimizeVenn2D(picked);
     return {
       title: `${PROV_STYLE[tags[seedId].prov].label.split(" ")[0]}: ${tags[seedId].shortRaw}`,
       seedId,
+      shape: state.vennShape,
       mae: fitRes.mae,
       fitMs: fitRes.fitMs,
       boxes: fitRes.boxes,
+    };
+  }
+
+  function optimizeVenn2D(picked) {
+    return state.vennShape === "blobs" ? optimizeFourierBlobs2D(picked) : optimizeBoxes2D(picked);
+  }
+
+  function ptInPoly(x, y, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0], yi = poly[i][1];
+      const xj = poly[j][0], yj = poly[j][1];
+      if (((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / (yj - yi + 1e-12) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  function tracePoly(c, poly, toSx, toSy) {
+    if (!poly || !poly.length) return;
+    c.beginPath();
+    c.moveTo(toSx(poly[0][0]), toSy(poly[0][1]));
+    for (let i = 1; i < poly.length; i++) c.lineTo(toSx(poly[i][0]), toSy(poly[i][1]));
+    c.closePath();
+  }
+
+  // Fit organic single-loop 2D Fourier Polar Blobs directly in JS (H=6 harmonics, 0% boundary smoothness, 420 steps)
+  function optimizeFourierBlobs2D(picked) {
+    const t0 = performance.now();
+    const K = picked.length;
+    if (K === 0) return { boxes: [], mae: 0, fitMs: 0, shape: "blobs" };
+    if (K === 1) {
+      const t = tags[picked[0].id];
+      const rad = 0.55 + (volPct[picked[0].id] / 100) * 0.25;
+      const poly = [];
+      for (let s = 0; s < 96; s++) {
+        const th = (s / 96) * Math.PI * 2;
+        poly.push([rad * Math.cos(th), rad * Math.sin(th)]);
+      }
+      return {
+        mae: 0,
+        fitMs: Math.round(performance.now() - t0),
+        shape: "blobs",
+        boxes: [{
+          id: t.id, tag: t.full, provider: t.prov, raw_cat: t.raw,
+          role: picked[0].role, pO: picked[0].pO, pS: picked[0].pS, iou: picked[0].iou,
+          xmin: -rad, xmax: rad, ymin: -rad, ymax: rad,
+          area: Math.PI * rad * rad, poly, labelX: 0, labelY: 0,
+        }],
+      };
+    }
+
+    // Target K x K conditional probability matrix P(row | col) from 32D model + empirical
+    const T = new Float64Array(K * K);
+    const disjointPair = new Uint8Array(K * K);
+    for (let i = 0; i < K; i++) {
+      T[i * K + i] = 1.0;
+      for (let j = i + 1; j < K; j++) {
+        const idI = picked[i].id, idJ = picked[j].id;
+        const emp = empAdj[idI].get(idJ);
+        let tIJ, tJI, hasEmp = false;
+        if (emp && emp[2] >= 25) {
+          tIJ = Math.max(0, Math.min(0.999, emp[0]));
+          tJI = Math.max(0, Math.min(0.999, emp[1]));
+          hasEmp = true;
+        } else {
+          const [pIGivenJ, pJGivenI] = exactCondProb32D(idI, idJ);
+          tIJ = Math.max(0, Math.min(0.999, pIGivenJ));
+          tJI = Math.max(0, Math.min(0.999, pJGivenI));
+        }
+        T[i * K + j] = tIJ;
+        T[j * K + i] = tJI;
+        // Disjoint if both directions are near zero, OR if it's pure 32D Gumbel softplus tail leakage
+        // from a giant box (zero empirical co-occurrence, <0.25% of the large box, <4.8% of the small box)
+        const empZero = emp && emp[0] === 0 && emp[1] === 0;
+        const gumbelTail = !hasEmp && Math.max(tIJ, tJI) <= 0.048 && Math.min(tIJ, tJI) <= 0.0025;
+        if ((tIJ <= 0.015 && tJI <= 0.015) || empZero || gumbelTail) {
+          disjointPair[i * K + j] = 1;
+          disjointPair[j * K + i] = 1;
+        }
+      }
+    }
+
+    // 1. Solve relative circle areas from log(a_i/a_j) ~= log(T[i,j]/T[j,i])
+    const logA = new Float64Array(K);
+    for (let i = 0; i < K; i++) logA[i] = (volPct[picked[i].id] - 50) * 0.02;
+    for (let it = 0; it < 40; it++) {
+      for (let i = 0; i < K; i++) {
+        let num = 0, den = 0;
+        for (let j = 0; j < K; j++) {
+          if (i === j) continue;
+          const tij = T[i * K + j], tji = T[j * K + i];
+          const w = Math.min(tij, tji);
+          if (w > 0.02) {
+            const diff = Math.max(-3.0, Math.min(3.0, Math.log((tij + 1e-4) / (tji + 1e-4))));
+            num += w * (logA[j] + diff);
+            den += w;
+          }
+        }
+        if (den > 0) logA[i] = 0.55 * logA[i] + 0.45 * (num / den);
+      }
+      let mean = 0;
+      for (let i = 0; i < K; i++) mean += logA[i];
+      mean /= K;
+      for (let i = 0; i < K; i++) logA[i] -= mean;
+    }
+    const initR = new Float64Array(K);
+    let maxR = 0;
+    for (let i = 0; i < K; i++) {
+      initR[i] = Math.sqrt(Math.exp(Math.max(-3.2, Math.min(2.6, logA[i]))));
+      if (initR[i] > maxR) maxR = initR[i];
+    }
+    const rScale = 0.62 / Math.max(0.2, maxR);
+    for (let i = 0; i < K; i++) initR[i] = Math.max(0.11, initR[i] * rScale);
+
+    // 2. Spring layout on 2D centers: overlapping pairs start close, disjoint pairs start with a clear gap
+    const initCx = new Float64Array(K), initCy = new Float64Array(K);
+    for (let i = 0; i < K; i++) {
+      const ang = (i / K) * Math.PI * 2 + 0.4;
+      const dist = i === 0 ? 0.0 : 0.48;
+      initCx[i] = Math.cos(ang) * dist;
+      initCy[i] = Math.sin(ang) * dist;
+    }
+    for (let it = 0; it < 140; it++) {
+      const fx = new Float64Array(K), fy = new Float64Array(K);
+      for (let i = 0; i < K; i++) {
+        for (let j = i + 1; j < K; j++) {
+          const isDisj = disjointPair[i * K + j] === 1;
+          const sym = isDisj ? 0 : Math.max(T[i * K + j], T[j * K + i]);
+          const minR = Math.min(initR[i], initR[j]), maxRi = Math.max(initR[i], initR[j]);
+          const targetD = sym > 0.85
+            ? Math.max(0.03, (maxRi - minR) * 0.45)
+            : isDisj
+              ? (initR[i] + initR[j]) * 1.48 + 0.10
+              : (1 - sym) * (initR[i] + initR[j]) + sym * Math.abs(initR[i] - initR[j]) * 0.6;
+          const dx = initCx[i] - initCx[j], dy = initCy[i] - initCy[j];
+          const d = Math.hypot(dx, dy) + 1e-4;
+          // Disjoint pairs only repel when closer than targetD (never pull distant domains together)
+          if (isDisj && d >= targetD) continue;
+          const weight = isDisj ? 2.2 : 1.0;
+          const diff = weight * (d - targetD) / d;
+          fx[i] += diff * dx; fy[i] += diff * dy;
+          fx[j] -= diff * dx; fy[j] -= diff * dy;
+        }
+      }
+      for (let i = 0; i < K; i++) {
+        initCx[i] -= 0.055 * (fx[i] + 0.018 * initCx[i]);
+        initCy[i] -= 0.055 * (fy[i] + 0.018 * initCy[i]);
+      }
+    }
+    let mx = 0, my = 0;
+    for (let i = 0; i < K; i++) { mx += initCx[i]; my += initCy[i]; }
+    mx /= K; my /= K;
+    for (let i = 0; i < K; i++) { initCx[i] -= mx; initCy[i] -= my; }
+    // Normalize initial spread smoothly inside the optimization domain
+    let maxInitExtent = 0.01;
+    for (let i = 0; i < K; i++) {
+      const ext = Math.hypot(initCx[i], initCy[i]) + initR[i];
+      if (ext > maxInitExtent) maxInitExtent = ext;
+    }
+    if (maxInitExtent > 1.38) {
+      const s = 1.38 / maxInitExtent;
+      for (let i = 0; i < K; i++) { initCx[i] *= s; initCy[i] *= s; initR[i] = Math.max(0.10, initR[i] * s); }
+    }
+
+    // 3. Trig-free polar Fourier blob optimization on a 40x40 grid over [-1.68, 1.68]^2
+    const H = 6;          // max harmonics
+    const STEPS = 420;    // extra iterations for tight convergence
+    const G = 40, M = G * G, LIM = 1.68;
+    const gx = new Float32Array(M), gy = new Float32Array(M);
+    for (let y = 0; y < G; y++) {
+      const py = -LIM + ((y + 0.5) / G) * (2 * LIM);
+      for (let x = 0; x < G; x++) {
+        const px = -LIM + ((x + 0.5) / G) * (2 * LIM);
+        gx[y * G + x] = px;
+        gy[y * G + x] = py;
+      }
+    }
+
+    const stride = 3 + 2 * H; // [cx, cy, a0, a1, b1, ..., aH, bH]
+    const P = K * stride;
+    const params = new Float64Array(P), mArr = new Float64Array(P), vArr = new Float64Array(P), grad = new Float64Array(P);
+    for (let i = 0; i < K; i++) {
+      params[i * stride + 0] = initCx[i];
+      params[i * stride + 1] = initCy[i];
+      params[i * stride + 2] = Math.log(initR[i]);
+    }
+
+    const f = new Float32Array(K * M);
+    const area = new Float64Array(K);
+    const dL_dA = new Float64Array(K);
+    const dL_dI = new Float64Array(K * K);
+    const repX = new Float64Array(K), repY = new Float64Array(K);
+    const gA = new Float64Array(H + 1), gB = new Float64Array(H + 1);
+    const invPairs = 1.0 / Math.max(1, K * (K - 1));
+
+    for (let stepNum = 1; stepNum <= STEPS; stepNum++) {
+      const prog = Math.min(1, stepNum / STEPS);
+      const tauEdge = 0.13 * (1 - prog) + 0.040 * prog;
+      const invTau = 1 / tauEdge;
+
+      // Forward: soft occupancy f[i, m] using trig-free cos/sin = dx/rho, dy/rho
+      for (let i = 0; i < K; i++) {
+        const base = i * stride;
+        const cx = params[base], cy = params[base + 1], a0 = params[base + 2];
+        let sumA = 0;
+        const fOff = i * M;
+        for (let m = 0; m < M; m++) {
+          const dx = gx[m] - cx, dy = gy[m] - cy;
+          const r2 = dx * dx + dy * dy + 1e-4;
+          const rho = Math.sqrt(r2);
+          const invRho = 1 / rho;
+          const c1 = dx * invRho, s1 = dy * invRho;
+          let ch = c1, sh = s1;
+          let logR = a0;
+          for (let h = 1; h <= H; h++) {
+            logR += params[base + 1 + 2 * h] * ch + params[base + 2 + 2 * h] * sh;
+            const nch = ch * c1 - sh * s1;
+            const nsh = sh * c1 + ch * s1;
+            ch = nch; sh = nsh;
+          }
+          const z = (logR - Math.log(rho)) * invTau;
+          const val = z > 18 ? 1 : (z < -18 ? 0 : 1 / (1 + Math.exp(-z)));
+          f[fOff + m] = val;
+          sumA += val;
+        }
+        area[i] = sumA + 1.0;
+      }
+
+      // Pairwise intersections & probability loss gradients (with strong asymmetric repulsion for disjoint pairs)
+      dL_dA.fill(0);
+      dL_dI.fill(0);
+      repX.fill(0);
+      repY.fill(0);
+      for (let i = 0; i < K; i++) {
+        const offI = i * M;
+        const cxI = params[i * stride], cyI = params[i * stride + 1];
+        const rI = Math.exp(params[i * stride + 2]);
+        for (let j = i + 1; j < K; j++) {
+          const offJ = j * M;
+          let inter = 0;
+          for (let m = 0; m < M; m++) inter += f[offI + m] * f[offJ + m];
+          const pIJ = inter / area[j];
+          const pJI = inter / area[i];
+          const tIJ = T[i * K + j], tJI = T[j * K + i];
+          const isDisjoint = disjointPair[i * K + j] === 1;
+
+          let eIJ, eJI;
+          if (isDisjoint) {
+            // Strictly one-sided L1+L2 barrier: strongly repels any overlap, never attracts disjoint blobs
+            const sIJ = pIJ > 1e-5 ? (14.0 * pIJ + 0.75 * pIJ / Math.sqrt(pIJ * pIJ + 0.0002)) : 0;
+            const sJI = pJI > 1e-5 ? (14.0 * pJI + 0.75 * pJI / Math.sqrt(pJI * pJI + 0.0002)) : 0;
+            eIJ = sIJ * invPairs;
+            eJI = sJI * invPairs;
+
+            // Short-range center clearance gives disjoint domains visible breathing room
+            const cxJ = params[j * stride], cyJ = params[j * stride + 1];
+            const rJ = Math.exp(params[j * stride + 2]);
+            const dx = cxI - cxJ, dy = cyI - cyJ;
+            const dist = Math.hypot(dx, dy) + 1e-4;
+            const minGap = (rI + rJ) * 1.24 + 0.12;
+            if (dist < minGap) {
+              const push = 0.36 * (minGap - dist) * invPairs / dist;
+              repX[i] -= push * dx; repY[i] -= push * dy;
+              repX[j] += push * dx; repY[j] += push * dy;
+            }
+          } else {
+            eIJ = 2 * (pIJ - tIJ) * invPairs;
+            eJI = 2 * (pJI - tJI) * invPairs;
+          }
+
+          const dI = eIJ / area[j] + eJI / area[i];
+          dL_dI[i * K + j] = dI;
+          dL_dI[j * K + i] = dI;
+          dL_dA[j] -= eIJ * pIJ / area[j];
+          dL_dA[i] -= eJI * pJI / area[i];
+        }
+      }
+
+      // Backprop through Fourier curve parameters (0% boundary smoothness baseline)
+      grad.fill(0);
+      const actJ = new Int32Array(K), actW = new Float64Array(K);
+      for (let i = 0; i < K; i++) {
+        const base = i * stride;
+        const cx = params[base], cy = params[base + 1];
+        const offI = i * M;
+        let nAct = 0;
+        for (let j = 0; j < K; j++) {
+          if (j === i) continue;
+          const w = dL_dI[i * K + j];
+          if (w !== 0) { actJ[nAct] = j * M; actW[nAct] = w; nAct++; }
+        }
+        let gCx = 0, gCy = 0, gA0 = 0;
+        gA.fill(0); gB.fill(0);
+
+        for (let m = 0; m < M; m++) {
+          const fi = f[offI + m];
+          const sigD = fi * (1 - fi);
+          if (sigD < 1e-6) continue;
+          let dF = dL_dA[i];
+          for (let a = 0; a < nAct; a++) {
+            dF += actW[a] * f[actJ[a] + m];
+          }
+          const gZ = dF * sigD * invTau;
+
+          const dx = gx[m] - cx, dy = gy[m] - cy;
+          const r2 = dx * dx + dy * dy + 1e-4;
+          const invR2 = 1 / r2;
+          const invRho = Math.sqrt(invR2);
+          const c1 = dx * invRho, s1 = dy * invRho;
+          let ch = c1, sh = s1;
+          let uPrime = 0;
+          for (let h = 1; h <= H; h++) {
+            const ah = params[base + 1 + 2 * h];
+            const bh = params[base + 2 + 2 * h];
+            gA[h] += gZ * ch;
+            gB[h] += gZ * sh;
+            uPrime += h * (-ah * sh + bh * ch);
+            const nch = ch * c1 - sh * s1;
+            const nsh = sh * c1 + ch * s1;
+            ch = nch; sh = nsh;
+          }
+          gA0 += gZ;
+          gCx += gZ * (dx + uPrime * dy) * invR2;
+          gCy += gZ * (dy - uPrime * dx) * invR2;
+        }
+
+        // Very weak centering + wide boundary wall so disjoint domains aren't squished together
+        const rCenter = Math.hypot(cx, cy);
+        const wall = rCenter > 1.24 ? 0.08 * (rCenter - 1.24) / rCenter : 0;
+        grad[base + 0] = gCx + repX[i] + (0.00015 + wall) * cx;
+        grad[base + 1] = gCy + repY[i] + (0.00015 + wall) * cy;
+
+        let gA0Reg = 0;
+        if (params[base + 2] < -2.3) gA0Reg = 0.2 * (params[base + 2] + 2.3);
+        if (params[base + 2] > 0.12) gA0Reg = 0.2 * (params[base + 2] - 0.12);
+        grad[base + 2] = gA0 + gA0Reg;
+
+        // Matches the 0% boundary smoothness baseline (tiny high-harmonic stabilizer prevents starfish spikes)
+        const lambdaHarm = 0.00015;
+        for (let h = 1; h <= H; h++) {
+          const pen = 2 * lambdaHarm * h * h;
+          grad[base + 1 + 2 * h] = gA[h] + pen * params[base + 1 + 2 * h];
+          grad[base + 2 + 2 * h] = gB[h] + pen * params[base + 2 + 2 * h];
+        }
+      }
+
+      const bc1 = 1 - Math.pow(0.9, stepNum), bc2 = 1 - Math.pow(0.999, stepNum);
+      const lr = 0.036 * (1 - 0.65 * prog);
+      for (let p = 0; p < P; p++) {
+        const g = Math.max(-2, Math.min(2, grad[p]));
+        mArr[p] = 0.9 * mArr[p] + 0.1 * g;
+        vArr[p] = 0.999 * vArr[p] + 0.001 * g * g;
+        params[p] -= lr * (mArr[p] / bc1) / (Math.sqrt(vArr[p] / bc2) + 1e-8);
+      }
+    }
+
+    // 4. Sample smooth 144-vertex closed polar polygons & compute tight bounding boxes
+    const N_POLY = 144;
+    const polys = new Array(K);
+    const bbs = new Array(K);
+    let gxMin = Infinity, gxMax = -Infinity, gyMin = Infinity, gyMax = -Infinity;
+
+    for (let i = 0; i < K; i++) {
+      const base = i * stride;
+      const cx = params[base], cy = params[base + 1], a0 = params[base + 2];
+      const poly = new Array(N_POLY);
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (let s = 0; s < N_POLY; s++) {
+        const th = (s / N_POLY) * Math.PI * 2;
+        const c1 = Math.cos(th), s1 = Math.sin(th);
+        let logR = a0;
+        let ch = c1, sh = s1;
+        for (let h = 1; h <= H; h++) {
+          logR += params[base + 1 + 2 * h] * ch + params[base + 2 + 2 * h] * sh;
+          const nch = ch * c1 - sh * s1;
+          const nsh = sh * c1 + ch * s1;
+          ch = nch; sh = nsh;
+        }
+        const rad = Math.min(1.65, Math.exp(Math.max(-3.2, Math.min(0.55, logR))));
+        const px = cx + rad * c1, py = cy + rad * s1;
+        poly[s] = [px, py];
+        if (px < x0) x0 = px; if (px > x1) x1 = px;
+        if (py < y0) y0 = py; if (py > y1) y1 = py;
+      }
+      polys[i] = poly;
+      bbs[i] = { xmin: x0, xmax: x1, ymin: y0, ymax: y1 };
+      if (x0 < gxMin) gxMin = x0; if (x1 > gxMax) gxMax = x1;
+      if (y0 < gyMin) gyMin = y0; if (y1 > gyMax) gyMax = y1;
+    }
+
+    // 5. Hard visual MAE & exclusive interior label anchors on a 72x72 tight grid
+    const EG = 72;
+    const padX = (gxMax - gxMin) * 0.03 + 1e-4;
+    const padY = (gyMax - gyMin) * 0.03 + 1e-4;
+    const ex0 = gxMin - padX, ex1 = gxMax + padX;
+    const ey0 = gyMin - padY, ey1 = gyMax + padY;
+    const dxE = (ex1 - ex0) / EG, dyE = (ey1 - ey0) / EG;
+    const cellArea = dxE * dyE;
+
+    const hardCounts = new Float64Array(K);
+    const hardInter = new Float64Array(K * K);
+    const inFlags = new Uint8Array(K);
+    const bestScore = new Float64Array(K).fill(-1e9);
+    const labelX = new Float64Array(K);
+    const labelY = new Float64Array(K);
+    for (let i = 0; i < K; i++) {
+      labelX[i] = params[i * stride];
+      labelY[i] = params[i * stride + 1];
+    }
+
+    for (let r = 0; r < EG; r++) {
+      const py = ey0 + (r + 0.5) * dyE;
+      for (let c = 0; c < EG; c++) {
+        const px = ex0 + (c + 0.5) * dxE;
+        let hitCount = 0;
+        for (let i = 0; i < K; i++) {
+          const bb = bbs[i];
+          if (px >= bb.xmin && px <= bb.xmax && py >= bb.ymin && py <= bb.ymax && ptInPoly(px, py, polys[i])) {
+            inFlags[i] = 1;
+            hardCounts[i] += 1;
+            hitCount++;
+          } else {
+            inFlags[i] = 0;
+          }
+        }
+        if (hitCount === 0) continue;
+        for (let i = 0; i < K; i++) {
+          if (!inFlags[i]) continue;
+          for (let j = i + 1; j < K; j++) {
+            if (inFlags[j]) {
+              hardInter[i * K + j] += 1;
+              hardInter[j * K + i] += 1;
+            }
+          }
+          const base = i * stride;
+          const dCenter = Math.hypot(px - params[base], py - params[base + 1]);
+          const sc = (hitCount === 1 ? 10.0 : -1.5 * hitCount) - 0.8 * dCenter;
+          if (sc > bestScore[i]) {
+            bestScore[i] = sc;
+            labelX[i] = px;
+            labelY[i] = py;
+          }
+        }
+      }
+    }
+
+    let maeSum = 0, maeN = 0;
+    for (let i = 0; i < K; i++) {
+      for (let j = i + 1; j < K; j++) {
+        const pIJ = hardCounts[j] > 0 ? hardInter[i * K + j] / hardCounts[j] : 0;
+        const pJI = hardCounts[i] > 0 ? hardInter[j * K + i] / hardCounts[i] : 0;
+        maeSum += Math.abs(pIJ - T[i * K + j]) + Math.abs(pJI - T[j * K + i]);
+        maeN += 2;
+      }
+    }
+
+    const boxes = [];
+    for (let i = 0; i < K; i++) {
+      const t = tags[picked[i].id];
+      boxes.push({
+        id: t.id,
+        tag: t.full,
+        provider: t.prov,
+        raw_cat: t.raw,
+        role: picked[i].role,
+        pO: picked[i].pO,
+        pS: picked[i].pS,
+        iou: picked[i].iou,
+        xmin: bbs[i].xmin, xmax: bbs[i].xmax,
+        ymin: bbs[i].ymin, ymax: bbs[i].ymax,
+        area: Math.max(1e-4, hardCounts[i] * cellArea),
+        poly: polys[i],
+        labelX: labelX[i],
+        labelY: labelY[i],
+      });
+    }
+
+    return {
+      mae: maeSum / Math.max(1, maeN),
+      fitMs: Math.round(performance.now() - t0),
+      shape: "blobs",
+      boxes,
     };
   }
 
@@ -1848,16 +2347,14 @@
       });
     }
     for (let i = 0; i < K; i++) {
+      const areaI = Math.max(1e-9, (xmax[i] - xmin[i]) * (ymax[i] - ymin[i]));
       for (let j = i + 1; j < K; j++) {
-        const iminX = b2 * logAddExp(xmin[i] * invB2, xmin[j] * invB2);
-        const imaxX = -b2 * logAddExp(-xmax[i] * invB2, -xmax[j] * invB2);
-        const iminY = b2 * logAddExp(ymin[i] * invB2, ymin[j] * invB2);
-        const imaxY = -b2 * logAddExp(-ymax[i] * invB2, -ymax[j] * invB2);
-        const [lsx] = lspGrad((imaxX - iminX - sh2) * invT2);
-        const [lsy] = lspGrad((imaxY - iminY - sh2) * invT2);
-        const lvi = 2 * logT2 + lsx + lsy;
-        const pIJ = Math.exp(Math.min(-1e-6, lvi - lv[j]));
-        const pJI = Math.exp(Math.min(-1e-6, lvi - lv[i]));
+        const areaJ = Math.max(1e-9, (xmax[j] - xmin[j]) * (ymax[j] - ymin[j]));
+        const ix = Math.max(0, Math.min(xmax[i], xmax[j]) - Math.max(xmin[i], xmin[j]));
+        const iy = Math.max(0, Math.min(ymax[i], ymax[j]) - Math.max(ymin[i], ymin[j]));
+        const inter = ix * iy;
+        const pIJ = inter / areaJ;
+        const pJI = inter / areaI;
         maeSum += Math.abs(pIJ - T[i * K + j]) + Math.abs(pJI - T[j * K + i]);
         maeN += 2;
       }
@@ -1918,12 +2415,12 @@
 
     if (!fusionVennState || !fusionVennState.boxes.length) return;
     const tr = getFusionTransform(w, h);
-    const boxes = [...fusionVennState.boxes].sort((a, b) =>
-      ((b.xmax - b.xmin) * (b.ymax - b.ymin)) - ((a.xmax - a.xmin) * (a.ymax - a.ymin))
-    );
+    const shapeArea = b => b.area ?? ((b.xmax - b.xmin) * (b.ymax - b.ymin));
+    const boxes = [...fusionVennState.boxes].sort((a, b) => shapeArea(b) - shapeArea(a));
     const focusTag = fusionVennState.hoveredTag;
+    const isBlobs = boxes.some(b => b.poly);
 
-    // Pass 1: draw boxes
+    // Pass 1: draw blobs or boxes
     const labelQueue = [];
     for (const b of boxes) {
       const st = PROV_STYLE[b.provider];
@@ -1932,19 +2429,32 @@
       const isFocus = focusTag === b.tag;
       const dimOther = focusTag && !isFocus;
 
-      fusionCtx.fillStyle = st.color;
-      fusionCtx.globalAlpha = isFocus ? 0.28 : (dimOther ? 0.06 : 0.14);
-      fusionCtx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      if (b.poly) {
+        tracePoly(fusionCtx, b.poly, tr.toSx, tr.toSy);
+        fusionCtx.fillStyle = st.color;
+        fusionCtx.globalAlpha = isFocus ? 0.30 : (dimOther ? 0.06 : 0.16);
+        fusionCtx.fill();
 
-      fusionCtx.globalAlpha = isFocus ? 1.0 : (dimOther ? 0.35 : 0.92);
-      fusionCtx.strokeStyle = st.color;
-      fusionCtx.lineWidth = isFocus ? 2.8 : 1.8;
-      fusionCtx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+        fusionCtx.globalAlpha = isFocus ? 1.0 : (dimOther ? 0.35 : 0.92);
+        fusionCtx.strokeStyle = st.color;
+        fusionCtx.lineWidth = isFocus ? 2.8 : 1.9;
+        fusionCtx.lineJoin = "round";
+        fusionCtx.stroke();
+      } else {
+        fusionCtx.fillStyle = st.color;
+        fusionCtx.globalAlpha = isFocus ? 0.28 : (dimOther ? 0.06 : 0.14);
+        fusionCtx.fillRect(x0, y0, x1 - x0, y1 - y0);
+
+        fusionCtx.globalAlpha = isFocus ? 1.0 : (dimOther ? 0.35 : 0.92);
+        fusionCtx.strokeStyle = st.color;
+        fusionCtx.lineWidth = isFocus ? 2.8 : 1.8;
+        fusionCtx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      }
 
       labelQueue.push({ b, st, x0, y0, x1, y1, isFocus, dimOther });
     }
 
-    // Highlight exact geometric 2D N-way intersection if >=2 boxes overlap
+    // Highlight exact geometric 2D N-way intersection if >=2 shapes overlap
     if (boxes.length >= 2 && fusionVennState.coherence >= 0.003) {
       const ixMin = Math.max(...boxes.map(b => b.xmin));
       const ixMax = Math.min(...boxes.map(b => b.xmax));
@@ -1953,12 +2463,36 @@
       if (ixMax > ixMin && iyMax > iyMin) {
         const sx0 = tr.toSx(ixMin), sx1 = tr.toSx(ixMax);
         const sy0 = tr.toSy(iyMax), sy1 = tr.toSy(iyMin);
-        fusionCtx.globalAlpha = 0.85;
-        fusionCtx.strokeStyle = "#111827";
-        fusionCtx.lineWidth = 2;
-        fusionCtx.setLineDash([5, 3]);
-        fusionCtx.strokeRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
-        fusionCtx.setLineDash([]);
+        if (isBlobs) {
+          fusionCtx.save();
+          for (const b of boxes) {
+            if (b.poly) {
+              tracePoly(fusionCtx, b.poly, tr.toSx, tr.toSy);
+              fusionCtx.clip();
+            }
+          }
+          fusionCtx.globalAlpha = 0.16;
+          fusionCtx.fillStyle = "#0f172a";
+          fusionCtx.fillRect(sx0 - 2, sy0 - 2, (sx1 - sx0) + 4, (sy1 - sy0) + 4);
+          fusionCtx.globalAlpha = 0.45;
+          fusionCtx.strokeStyle = "#0f172a";
+          fusionCtx.lineWidth = 1.25;
+          fusionCtx.beginPath();
+          const diag = (sx1 - sx0) + (sy1 - sy0) + 16;
+          for (let d = -diag; d <= diag; d += 7) {
+            fusionCtx.moveTo(sx0 + d, sy0);
+            fusionCtx.lineTo(sx0 + d - (sy1 - sy0), sy1);
+          }
+          fusionCtx.stroke();
+          fusionCtx.restore();
+        } else {
+          fusionCtx.globalAlpha = 0.85;
+          fusionCtx.strokeStyle = "#111827";
+          fusionCtx.lineWidth = 2;
+          fusionCtx.setLineDash([5, 3]);
+          fusionCtx.strokeRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+          fusionCtx.setLineDash([]);
+        }
       }
     }
 
@@ -1976,14 +2510,18 @@
       const tw = fusionCtx.measureText(text).width + 10;
       const th = 17;
 
-      const candidates = [
+      const candidates = [];
+      if (b.poly && b.labelX != null && b.labelY != null) {
+        candidates.push([tr.toSx(b.labelX) - tw * 0.5, tr.toSy(b.labelY) - th * 0.5]);
+      }
+      candidates.push(
         [x0 + 4, y0 + 4],
         [x1 - tw - 4, y0 + 4],
         [x0 + 4, y1 - th - 4],
         [x1 - tw - 4, y1 - th - 4],
         [x0 - tw - 6, (y0 + y1 - th) * 0.5],
         [x1 + 6, (y0 + y1 - th) * 0.5],
-      ];
+      );
       let lx = candidates[0][0], ly = candidates[0][1], found = false;
       for (const [cx, cy] of candidates) {
         const clx = Math.max(6, Math.min(w - tw - 6, cx));
@@ -1991,8 +2529,8 @@
         if (!overlapsPlaced(clx, cly, tw, th)) { lx = clx; ly = cly; found = true; break; }
       }
       if (!found) {
-        lx = Math.max(6, Math.min(w - tw - 6, x0 + 4));
-        ly = Math.max(6, Math.min(h - th - 6, y0 + 4));
+        lx = Math.max(6, Math.min(w - tw - 6, candidates[0][0]));
+        ly = Math.max(6, Math.min(h - th - 6, candidates[0][1]));
         for (let k = 0; k < 12 && overlapsPlaced(lx, ly, tw, th); k++) {
           ly += th + 3;
           if (ly > h - th - 6) { ly = 6; lx = Math.max(6, Math.min(w - tw - 6, lx + tw * 0.6)); }
@@ -2021,9 +2559,10 @@
     if (!tr) return;
     const wx = tr.toWx(e.clientX - rect.left);
     const wy = tr.toWy(e.clientY - rect.top);
+    const shapeArea = b => b.area ?? ((b.xmax - b.xmin) * (b.ymax - b.ymin));
     const hits = fusionVennState.boxes
-      .filter(b => wx >= b.xmin && wx <= b.xmax && wy >= b.ymin && wy <= b.ymax)
-      .sort((a, b) => ((a.xmax - a.xmin) * (a.ymax - a.ymin)) - ((b.xmax - b.xmin) * (b.ymax - b.ymin)));
+      .filter(b => wx >= b.xmin && wx <= b.xmax && wy >= b.ymin && wy <= b.ymax && (!b.poly || ptInPoly(wx, wy, b.poly)))
+      .sort((a, b) => shapeArea(a) - shapeArea(b));
     const top = hits[0] || null;
     const prev = fusionVennState.hoveredTag;
     fusionVennState.hoveredTag = top ? top.tag : null;
@@ -2054,19 +2593,84 @@
     if (state.activeView === "fusion") drawFusionVenn();
   });
 
+  const demoVennCache = { blobs: null, boxes: null };
+
   function loadDemo2DVenn() {
-    return {
-      title: "21-Tag Multi-Domain Demo",
-      seedId: null,
-      mae: DATA.demo_2d.mae,
-      fitMs: 0,
-      boxes: DATA.demo_2d.boxes.map(b => ({
-        ...b,
-        id: tagByFull.get(b.tag) ?? null,
-        role: "Demo",
-      })),
-    };
+    if (state.vennShape === "blobs") {
+      if (!demoVennCache.blobs) {
+        const picked = [];
+        for (const b of DATA.demo_2d.boxes) {
+          const id = tagByFull.get(b.tag);
+          if (id != null) picked.push({ id, role: "Demo", pO: 1, pS: 1, iou: 1 });
+        }
+        const fitRes = optimizeFourierBlobs2D(picked);
+        demoVennCache.blobs = {
+          title: "21-Tag Multi-Domain Demo",
+          seedId: null,
+          shape: "blobs",
+          mae: fitRes.mae,
+          fitMs: fitRes.fitMs,
+          boxes: fitRes.boxes,
+        };
+      }
+      return demoVennCache.blobs;
+    }
+    if (!demoVennCache.boxes) {
+      demoVennCache.boxes = {
+        title: "21-Tag Multi-Domain Demo",
+        seedId: null,
+        shape: "boxes",
+        mae: DATA.demo_2d.mae,
+        fitMs: 0,
+        boxes: DATA.demo_2d.boxes.map(b => ({
+          ...b,
+          id: tagByFull.get(b.tag) ?? null,
+          role: "Demo",
+        })),
+      };
+    }
+    return demoVennCache.boxes;
   }
+
+  function setVennShape(shape) {
+    if (shape !== "blobs" && shape !== "boxes") return;
+    if (state.vennShape === shape) return;
+    state.vennShape = shape;
+    document.querySelectorAll("#vennShapePills button, #fusionShapePills button").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.shape === shape);
+    });
+    if (activeVenn) {
+      pinnedVennTag = null;
+      hoveredItem = null;
+      activeVenn = activeVenn.seedId === null ? loadDemo2DVenn() : fitLocalVenn2D(activeVenn.seedId);
+      if (state.activeView === "landscape" && state.mapMode === "venn2d") {
+        syncMapModeUI();
+        renderVennRoster();
+        resetCamera();
+      }
+    }
+    if (state.fusionIds.length) {
+      const fusionPicked = state.fusionIds.map(id => ({ id, role: "Input", pO: 1, pS: 1, iou: 1 }));
+      const fitRes = optimizeVenn2D(fusionPicked);
+      const coh = fusionVennState ? fusionVennState.coherence : 1;
+      fusionVennState = { ...fitRes, coherence: coh, hoveredTag: null };
+      const unit = shape === "blobs"
+        ? (fitRes.boxes.length === 1 ? "blob" : "blobs")
+        : (fitRes.boxes.length === 1 ? "box" : "boxes");
+      document.getElementById("fusionVennStats").textContent =
+        `${fitRes.boxes.length} ${unit} · avg fit error ${(fitRes.mae * 100).toFixed(1)}% · ${fitRes.fitMs}ms`;
+      if (state.activeView === "fusion") drawFusionVenn();
+    }
+  }
+
+  document.getElementById("fusionShapePills").onclick = e => {
+    const b = e.target.closest("button[data-shape]");
+    if (b) setVennShape(b.dataset.shape);
+  };
+  document.getElementById("vennShapePills").onclick = e => {
+    const b = e.target.closest("button[data-shape]");
+    if (b) setVennShape(b.dataset.shape);
+  };
 
   function ensureActiveVenn() {
     if (!activeVenn) activeVenn = fitLocalVenn2D(state.selectedId);
@@ -2084,12 +2688,14 @@
 
   function syncMapModeUI() {
     const isVenn = state.mapMode === "venn2d";
+    const shapeNoun = state.vennShape === "blobs" ? "Fourier polar blobs" : "2D boxes";
     document.querySelectorAll("#mapModePills button").forEach(x => x.classList.toggle("active", x.dataset.mode === state.mapMode));
+    document.querySelectorAll("#vennShapePills button, #fusionShapePills button").forEach(x => x.classList.toggle("active", x.dataset.shape === state.vennShape));
     document.getElementById("vennSubbar").classList.toggle("active", isVenn);
     document.getElementById("vennRoster").classList.toggle("active", isVenn);
     document.getElementById("mapSearch").style.display = isVenn ? "none" : "";
     document.getElementById("mapLegend").textContent = isVenn
-      ? "Drag to pan · Scroll to zoom · Real 2D boxes fitted to this topic's overlap rates · Hover the list or canvas to highlight stacked boxes"
+      ? `Drag to pan · Scroll to zoom · ${shapeNoun} fitted to this topic's overlap rates · Hover the list or canvas to highlight stacked shapes`
       : "Drag to pan · Scroll to zoom · 2D scatter of similar tags (dot size = how broad the tag is) · Click any dot to inspect";
     if (isVenn) {
       ensureActiveVenn();
@@ -2100,8 +2706,9 @@
 
   function renderVennRoster() {
     if (!activeVenn) return;
+    const unit = state.vennShape === "blobs" ? "blobs" : "boxes";
     document.getElementById("vennFitStats").textContent =
-      `${activeVenn.boxes.length} boxes · avg fit error ${(activeVenn.mae * 100).toFixed(1)}%` + (activeVenn.fitMs ? ` · ${activeVenn.fitMs}ms` : "");
+      `${activeVenn.boxes.length} ${unit} · avg fit error ${(activeVenn.mae * 100).toFixed(1)}%` + (activeVenn.fitMs ? ` · ${activeVenn.fitMs}ms` : "");
     document.getElementById("vennRosterTitle").textContent = activeVenn.title;
 
     // Highlight active topic preset pill if matching
@@ -2242,9 +2849,10 @@
     if (state.mapMode === "venn2d") {
       ensureActiveVenn();
       const focusTag = (hoveredItem && hoveredItem.tag) || pinnedVennTag;
-      const boxes = [...activeVenn.boxes].sort((a, b) =>
-        (b.xmax - b.xmin) * (b.ymax - b.ymin) - (a.xmax - a.xmin) * (a.ymax - a.ymin)
-      );
+      const shapeArea = b => b.area ?? ((b.xmax - b.xmin) * (b.ymax - b.ymin));
+      const boxes = [...activeVenn.boxes].sort((a, b) => shapeArea(b) - shapeArea(a));
+      const toSx = wx => worldToScreen(wx, 0)[0];
+      const toSy = wy => worldToScreen(0, wy)[1];
       const labelQueue = [];
       for (const b of boxes) {
         if (!state.mapProvs.has(b.provider)) continue;
@@ -2254,23 +2862,38 @@
         const isFocus = focusTag === b.tag;
         const dimOther = focusTag && !isFocus;
 
-        ctx.fillStyle = st.color;
-        ctx.globalAlpha = isFocus ? 0.28 : (dimOther ? 0.05 : 0.13);
-        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        if (b.poly) {
+          tracePoly(ctx, b.poly, toSx, toSy);
+          ctx.fillStyle = st.color;
+          ctx.globalAlpha = isFocus ? 0.30 : (dimOther ? 0.05 : 0.15);
+          ctx.fill();
 
-        ctx.globalAlpha = isFocus ? 1.0 : (dimOther ? 0.30 : 0.90);
-        ctx.strokeStyle = st.color;
-        ctx.lineWidth = isFocus ? 3.2 : (b.role === "Seed" ? 2.4 : 1.6);
-        if (b.role === "Seed") ctx.setLineDash([6, 3]);
-        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
-        ctx.setLineDash([]);
+          ctx.globalAlpha = isFocus ? 1.0 : (dimOther ? 0.28 : 0.90);
+          ctx.strokeStyle = st.color;
+          ctx.lineWidth = isFocus ? 3.2 : (b.role === "Seed" ? 2.4 : 1.7);
+          ctx.lineJoin = "round";
+          if (b.role === "Seed") ctx.setLineDash([6, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          ctx.fillStyle = st.color;
+          ctx.globalAlpha = isFocus ? 0.28 : (dimOther ? 0.05 : 0.13);
+          ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+
+          ctx.globalAlpha = isFocus ? 1.0 : (dimOther ? 0.30 : 0.90);
+          ctx.strokeStyle = st.color;
+          ctx.lineWidth = isFocus ? 3.2 : (b.role === "Seed" ? 2.4 : 1.6);
+          if (b.role === "Seed") ctx.setLineDash([6, 3]);
+          ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+          ctx.setLineDash([]);
+        }
 
         if (isFocus || !focusTag || b.role === "Seed") {
           labelQueue.push({ b, st, x0, y0, x1, y1, isFocus, dimOther });
         }
       }
 
-      // Pass 2: collision-free pill labels so stacked boxes stay legible
+      // Pass 2: collision-free pill labels so stacked shapes stay legible
       labelQueue.sort((a, b) => (b.isFocus ? 2 : (b.b.role === "Seed" ? 1 : 0)) - (a.isFocus ? 2 : (a.b.role === "Seed" ? 1 : 0)));
       const placed = [];
       const overlapsPlaced = (lx, ly, lw, lh) =>
@@ -2284,14 +2907,18 @@
         const tw = ctx.measureText(text).width + 10;
         const th = 17;
 
-        const candidates = [
+        const hasAnchor = b.poly && b.labelX != null && b.labelY != null;
+        const [ax, ay] = hasAnchor ? worldToScreen(b.labelX, b.labelY) : [(x0 + x1) * 0.5, (y0 + y1) * 0.5];
+        const candidates = [];
+        if (hasAnchor) candidates.push([ax - tw * 0.5, ay - th * 0.5]);
+        candidates.push(
           [x0 + 4, y0 + 4],
           [x1 - tw - 4, y0 + 4],
           [x0 + 4, y1 - th - 4],
           [x1 - tw - 4, y1 - th - 4],
           [x0 - tw - 6, (y0 + y1 - th) * 0.5],
           [x1 + 6, (y0 + y1 - th) * 0.5],
-        ];
+        );
         let lx = candidates[0][0], ly = candidates[0][1], found = false;
         for (const [cx, cy] of candidates) {
           const clx = Math.max(6, Math.min(w - tw - 6, cx));
@@ -2299,9 +2926,9 @@
           if (!overlapsPlaced(clx, cly, tw, th)) { lx = clx; ly = cly; found = true; break; }
         }
         if (!found) {
-          // Step downward along the box edge until clear
-          lx = Math.max(6, Math.min(w - tw - 6, x0 + 4));
-          ly = Math.max(6, Math.min(h - th - 36, y0 + 4));
+          // Step downward along the shape edge until clear
+          lx = Math.max(6, Math.min(w - tw - 6, candidates[0][0]));
+          ly = Math.max(6, Math.min(h - th - 36, candidates[0][1]));
           for (let k = 0; k < 14 && overlapsPlaced(lx, ly, tw, th); k++) {
             ly += th + 3;
             if (ly > h - th - 38) { ly = 8; lx = Math.max(6, Math.min(w - tw - 6, lx + tw * 0.6)); }
@@ -2309,9 +2936,11 @@
         }
         placed.push({ x: lx, y: ly, w: tw, h: th });
 
-        // Draw subtle leader tick if label shifted outside a small box
-        const cxBox = (x0 + x1) * 0.5, cyBox = (y0 + y1) * 0.5;
-        if (lx + tw < x0 - 2 || lx > x1 + 2 || ly + th < y0 - 2 || ly > y1 + 2) {
+        // Draw subtle leader tick if label shifted away from anchor / small shape
+        const cxBox = ax, cyBox = ay;
+        const distAnchor = Math.hypot((lx + tw * 0.5) - cxBox, (ly + th * 0.5) - cyBox);
+        if ((hasAnchor && distAnchor > Math.max(tw, th) * 0.7) ||
+            (!hasAnchor && (lx + tw < x0 - 2 || lx > x1 + 2 || ly + th < y0 - 2 || ly > y1 + 2))) {
           ctx.globalAlpha = dimOther ? 0.25 : 0.65;
           ctx.strokeStyle = st.color;
           ctx.lineWidth = 1;
@@ -2380,8 +3009,8 @@
     const hits = [];
     for (const b of activeVenn.boxes) {
       if (!state.mapProvs.has(b.provider)) continue;
-      if (wx >= b.xmin && wx <= b.xmax && wy >= b.ymin && wy <= b.ymax) {
-        hits.push({ b, area: (b.xmax - b.xmin) * (b.ymax - b.ymin) });
+      if (wx >= b.xmin && wx <= b.xmax && wy >= b.ymin && wy <= b.ymax && (!b.poly || ptInPoly(wx, wy, b.poly))) {
+        hits.push({ b, area: b.area ?? ((b.xmax - b.xmin) * (b.ymax - b.ymin)) });
       }
     }
     hits.sort((a, b) => a.area - b.area);
@@ -2521,8 +3150,11 @@
               <span style="color:${st.color}">●</span> ${esc(st.label.split(" ")[0])}: ${esc(short)}
             </div>`;
           }).join("");
-          mapTip.innerHTML = `<div style="font-size:10.5px;color:#94a3b8;margin-bottom:3px;">${stack.length} overlapping box${stack.length > 1 ? "es" : ""} here:</div>${rows}
-            <div style="color:#93c5fd;margin-top:4px;font-size:10.5px;">Click to re-center on top box · Use right roster to pick any stacked box</div>`;
+          const noun = state.vennShape === "blobs"
+            ? (stack.length > 1 ? "blobs" : "blob")
+            : (stack.length > 1 ? "boxes" : "box");
+          mapTip.innerHTML = `<div style="font-size:10.5px;color:#94a3b8;margin-bottom:3px;">${stack.length} overlapping ${noun} here:</div>${rows}
+            <div style="color:#93c5fd;margin-top:4px;font-size:10.5px;">Click to re-center on top shape · Use right roster to pick any stacked shape</div>`;
         } else {
           mapTip.style.display = "none";
         }
