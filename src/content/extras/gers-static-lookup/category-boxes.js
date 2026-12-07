@@ -11,7 +11,7 @@ const PROV_META = {
   foursquare:   { label: 'Foursquare',       color: '#D97706', bg: '#FFFBEB', bd: '#FDE68A' },
   microsoft:    { label: 'Microsoft',        color: '#059669', bg: '#ECFDF5', bd: '#A7F3D0' },
   brightquery:  { label: 'BrightQuery',      color: '#7C3AED', bg: '#F5F3FF', bd: '#DDD6FE' },
-  alltheplaces: { label: 'OSM (ATP)',        color: '#DC2626', bg: '#FEF2F2', bd: '#FECACA' },
+  alltheplaces: { label: 'ATP',              color: '#DC2626', bg: '#FEF2F2', bd: '#FECACA' },
   pinmeto:      { label: 'Google (PinMeTo)', color: '#0891B2', bg: '#ECFEFF', bd: '#A5F3FC' },
 }
 const PROV_ORDER = ['foursquare', 'meta', 'microsoft', 'brightquery', 'alltheplaces', 'pinmeto']
@@ -29,7 +29,7 @@ function normalizeProvider(name) {
   if (s === 'microsoft' || s.includes('bing')) return 'microsoft'
   if (s === 'foursquare' || s === 'fsq') return 'foursquare'
   if (s === 'brightquery') return 'brightquery'
-  if (s === 'alltheplaces' || s === 'openstreetmap' || s === 'osm') return 'alltheplaces'
+  if (s === 'alltheplaces' || s === 'atp') return 'alltheplaces'
   if (s === 'pinmeto' || s === 'google') return 'pinmeto'
   return null
 }
