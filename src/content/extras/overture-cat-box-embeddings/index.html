@@ -1,0 +1,2588 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Overture Category Box Explorer</title>
+<style>
+  :root {
+    --bg: #f5f5f5;
+    --surface: #ffffff;
+    --surface-2: #f0f0f0;
+    --border: #d4d4d8;
+    --border-strong: #a1a1aa;
+    --ink: #111827;
+    --ink-2: #374151;
+    --muted: #6b7280;
+    --accent: #1d4ed8;
+    --accent-soft: #eff6ff;
+    --green: #047857;
+    --green-soft: #ecfdf5;
+    --amber: #b45309;
+    --amber-soft: #fffbeb;
+    --red: #b91c1c;
+    --red-soft: #fef2f2;
+    --radius: 2px;
+    --shadow: none;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--ink);
+    height: 100%; overflow: hidden;
+    font-size: 13px;
+  }
+
+  .app { display: flex; flex-direction: column; height: 100vh; }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px 18px; padding: 8px 16px; flex-wrap: wrap;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .brand h1 { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+  .brand-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+
+  nav.tabs {
+    display: flex; gap: 0; border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--surface);
+  }
+  nav.tabs button {
+    border: none; border-right: 1px solid var(--border); background: transparent; color: var(--ink-2);
+    padding: 5px 11px; border-radius: 0; font-size: 12px; font-weight: 600;
+    cursor: pointer; white-space: nowrap;
+  }
+  nav.tabs button:last-child { border-right: none; }
+  nav.tabs button:hover { color: var(--ink); background: var(--surface-2); }
+  nav.tabs button.active {
+    background: var(--ink); color: #fff;
+  }
+
+  .header-stats {
+    display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted);
+  }
+  .stat-chip {
+    background: var(--surface-2); padding: 3px 7px; border-radius: var(--radius);
+    border: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--ink-2); font-size: 11px; white-space: nowrap;
+  }
+
+  /* Main views */
+  main { flex: 1; overflow: hidden; display: flex; }
+  .view { display: none; width: 100%; height: 100%; overflow: hidden; }
+  .view.active { display: flex; }
+
+  /* Provider badges & dots */
+  .prov-badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 1px 6px; border-radius: var(--radius); font-size: 11px; font-weight: 600;
+    white-space: nowrap; border: 1px solid transparent;
+  }
+  .prov-dot { width: 7px; height: 7px; border-radius: 0; flex-shrink: 0; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  /* Shared controls */
+  input[type="text"], input[type="search"], select {
+    border: 1px solid var(--border-strong); border-radius: var(--radius);
+    padding: 6px 9px; font-size: 12.5px; background: var(--surface); color: var(--ink);
+    outline: none; width: 100%;
+  }
+  input[type="text"]:focus, input[type="search"]:focus, select:focus {
+    border-color: var(--ink);
+  }
+  .btn {
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink);
+    padding: 5px 10px; border-radius: var(--radius); font-size: 12px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn:hover { background: var(--surface-2); border-color: var(--ink); }
+  .btn-primary {
+    background: var(--ink); color: #fff; border-color: var(--ink);
+  }
+  .btn-primary:hover { background: #374151; border-color: #374151; }
+  .btn-sm { padding: 3px 7px; font-size: 11.5px; }
+
+  .pill-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pill {
+    border: 1px solid var(--border); background: var(--surface); color: var(--ink-2);
+    padding: 3px 8px; border-radius: var(--radius); font-size: 11px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .pill:hover { border-color: var(--border-strong); background: var(--surface-2); }
+  .pill.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .pill.qa-active { background: var(--amber); color: #fff; border-color: var(--amber); }
+
+  /* ================= VIEW 1: BOX INSPECTOR ================= */
+  .sidebar {
+    width: 310px; flex-shrink: 0; background: var(--surface);
+    border-right: 1px solid var(--border); display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-head {
+    padding: 10px 12px; border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .preset-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .tag-list { flex: 1; overflow-y: auto; padding: 4px; }
+  .tag-row {
+    padding: 6px 8px; border-radius: var(--radius); cursor: pointer;
+    display: flex; flex-direction: column; gap: 3px;
+    border: 1px solid transparent; margin-bottom: 1px;
+  }
+  .tag-row:hover { background: var(--surface-2); }
+  .tag-row.selected { background: var(--accent-soft); border-color: #93c5fd; }
+  .tag-row-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .tag-name { font-weight: 600; color: var(--ink); word-break: break-word; line-height: 1.25; }
+  .tag-meta { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+
+  .inspector-main {
+    flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .selected-hero {
+    padding: 12px 14px; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+    flex-wrap: wrap;
+  }
+  .hero-title { font-size: 20px; font-weight: 700; margin: 5px 0 6px; letter-spacing: -0.01em; }
+  .hero-sub { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--ink-2); align-items: center; }
+  .breadth-wrap { display: flex; align-items: center; gap: 8px; }
+  .breadth-bar {
+    width: 110px; height: 7px; border-radius: 0; background: var(--surface-2);
+    border: 1px solid var(--border); overflow: hidden;
+  }
+  .breadth-fill { height: 100%; background: var(--ink); border-radius: 0; }
+
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-bottom: 8px; flex-wrap: wrap;
+  }
+  .card-title { font-size: 13.5px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 6px; }
+  .card-hint { font-size: 11.5px; color: var(--muted); }
+
+  .filter-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    flex-wrap: wrap; padding: 7px 10px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: var(--radius);
+  }
+
+  .rel-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  }
+  @media (max-width: 1080px) { .rel-grid { grid-template-columns: 1fr; } }
+  .rel-card { padding: 11px 12px; display: flex; flex-direction: column; gap: 7px; }
+  .rel-list { display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow-y: auto; }
+  .rel-item {
+    padding: 7px 9px; border-radius: var(--radius); border: 1px solid var(--border);
+    background: var(--surface); cursor: pointer;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .rel-item:hover { border-color: var(--ink); background: var(--surface-2); }
+  .rel-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .rel-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 11px; }
+  .mini-bar-wrap { display: flex; align-items: center; gap: 5px; }
+  .mini-track { flex: 1; height: 5px; background: var(--surface-2); border-radius: 0; overflow: hidden; }
+  .mini-fill-a { height: 100%; background: #1d4ed8; border-radius: 0; }
+  .mini-fill-b { height: 100%; background: #0f766e; border-radius: 0; }
+  .emp-badge {
+    font-size: 10.5px; padding: 1px 6px; border-radius: var(--radius); font-weight: 600; white-space: nowrap;
+  }
+  .emp-obs { background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--border); }
+  .emp-zs { background: #f5f3ff; color: #6d28d9; border: 1px solid #c4b5fd; }
+
+  /* ================= VIEW 2: FUSION SANDBOX ================= */
+  .fusion-wrap {
+    width: 100%; height: 100%; overflow-y: auto; padding: 14px 16px;
+    display: grid; grid-template-columns: 370px 1fr; gap: 14px; align-items: start;
+  }
+  @media (max-width: 1000px) { .fusion-wrap { grid-template-columns: 1fr; } }
+  .fusion-chip {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 9px; border-radius: var(--radius); border: 1px solid var(--border);
+    background: var(--surface); margin-bottom: 5px;
+  }
+  .fusion-remove {
+    border: none; background: transparent; color: var(--muted); cursor: pointer;
+    font-size: 15px; line-height: 1; padding: 2px 5px; border-radius: var(--radius);
+  }
+  .fusion-remove:hover { background: var(--red-soft); color: var(--red); }
+  .coherence-banner {
+    padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .coh-good { background: var(--green-soft); border-color: #6ee7b7; color: #065f46; }
+  .coh-mid { background: var(--amber-soft); border-color: #fcd34d; color: #92400e; }
+  .coh-bad { background: var(--red-soft); border-color: #fca5a5; color: #991b1b; }
+  .fusion-canvas-wrap {
+    position: relative; width: 100%; height: 280px; background: #fafafa;
+    border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
+  }
+  #fusionCanvas { width: 100%; height: 100%; display: block; }
+
+  /* ================= VIEW 3: CLUSTERS & DAG ================= */
+  .clusters-wrap {
+    width: 100%; height: 100%; overflow: hidden;
+    display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; padding: 12px 16px;
+  }
+  @media (max-width: 1050px) { .clusters-wrap { grid-template-columns: 1fr; overflow-y: auto; } }
+  .pane {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .pane-head {
+    padding: 10px 12px; border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .pane-body { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .cluster-card {
+    padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .cluster-card.split { border-color: #f59e0b; background: #fffdf5; }
+  .tag-chip-btn {
+    border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius);
+    padding: 2px 7px; font-size: 11.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .tag-chip-btn:hover { border-color: var(--ink); background: var(--surface-2); }
+  .dag-node {
+    border: 1px solid var(--border); border-radius: var(--radius); padding: 9px 11px; background: var(--surface);
+  }
+  .dag-kids { margin-top: 8px; padding-left: 14px; border-left: 2px solid var(--border-strong); display: flex; flex-direction: column; gap: 4px; }
+  .dag-kid {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 8px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border);
+    cursor: pointer; font-size: 12px;
+  }
+  .dag-kid:hover { border-color: var(--ink); background: var(--surface-2); }
+
+  /* ================= VIEW 4: 2D LANDSCAPE ================= */
+  .map-wrap {
+    width: 100%; height: 100%; position: relative; display: flex; flex-direction: column;
+  }
+  .map-toolbar {
+    padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .venn-subbar {
+    display: none; padding: 7px 14px; background: var(--bg); border-bottom: 1px solid var(--border);
+    align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .venn-subbar.active { display: flex; }
+  .map-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+  .canvas-host { flex: 1; position: relative; overflow: hidden; background: #fafafa; min-width: 0; }
+  .venn-roster {
+    display: none; width: 290px; flex-shrink: 0; background: var(--surface);
+    border-left: 1px solid var(--border); flex-direction: column; overflow: hidden;
+  }
+  .venn-roster.active { display: flex; }
+  .venn-roster-head {
+    padding: 10px 12px; border-bottom: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .venn-roster-list { flex: 1; overflow-y: auto; padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+  .venn-roster-row {
+    padding: 7px 8px; border-radius: var(--radius); border: 1px solid transparent; cursor: pointer;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .venn-roster-row:hover { background: var(--surface-2); border-color: var(--border); }
+  .venn-roster-row.active { background: var(--accent-soft); border-color: #93c5fd; }
+  .venn-roster-actions { display: flex; gap: 5px; margin-top: 3px; }
+  #landscapeCanvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  #landscapeCanvas:active { cursor: grabbing; }
+  .map-tooltip {
+    position: absolute; pointer-events: none; display: none;
+    background: #111827; color: #fff; border: 1px solid #374151;
+    padding: 7px 9px; border-radius: var(--radius); font-size: 11.5px; max-width: 310px;
+    z-index: 20; line-height: 1.4;
+  }
+  .map-legend {
+    position: absolute; bottom: 10px; left: 10px;
+    background: rgba(255,255,255,0.96); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 5px 8px; font-size: 11px; color: var(--ink-2);
+  }
+
+  /* Global SVG tooltip */
+  #svgTip {
+    position: fixed; pointer-events: none; display: none; z-index: 999;
+    background: #111827; color: #fff; border: 1px solid #374151;
+    padding: 7px 9px; border-radius: var(--radius); font-size: 11.5px; max-width: 320px;
+    line-height: 1.4;
+  }
+
+  /* ================= VIEW 0: ABOUT ================= */
+  .about-wrap {
+    width: 100%; height: 100%; overflow-y: auto; padding: 28px 24px 40px;
+  }
+  .about-inner {
+    max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px;
+  }
+  .about-lead {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 20px 22px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .about-lead h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+  .about-lead p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); }
+  .about-lead a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  .about-lead a:hover { color: var(--ink); }
+  .about-stats {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+  }
+  @media (max-width: 720px) { .about-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .about-stat {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 12px 14px; display: flex; flex-direction: column; gap: 3px;
+  }
+  .about-stat-val {
+    font-size: 19px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    color: var(--ink);
+  }
+  .about-stat-lbl { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+  .about-section-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--muted); margin: 0 0 8px;
+  }
+  .about-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  }
+  @media (max-width: 680px) { .about-grid { grid-template-columns: 1fr; } }
+  .about-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; text-align: left; cursor: pointer;
+    display: flex; flex-direction: column; gap: 6px; color: inherit; font: inherit;
+  }
+  .about-card:hover { border-color: var(--ink); background: var(--surface-2); }
+  .about-card-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 13.5px; font-weight: 700; color: var(--ink);
+  }
+  .about-card-desc { font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+  .about-notes {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 20px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .about-notes ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 7px; }
+  .about-notes li { font-size: 12.5px; line-height: 1.5; color: var(--ink-2); }
+  .about-details-grid { display: flex; flex-direction: column; gap: 12px; }
+  .about-details-block h3 {
+    margin: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--ink);
+  }
+  .about-details-block p {
+    margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--ink-2);
+  }
+  .about-details-block a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  .about-providers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+
+  .empty-state { color: var(--muted); font-size: 12px; padding: 14px 4px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <h1>Overture Category Box Explorer</h1>
+      <div class="brand-sub">6 raw provider taxonomies</div>
+    </div>
+
+    <nav class="tabs" id="mainNav">
+      <button class="active" data-view="about">About</button>
+      <button data-view="inspector">Tag Inspector</button>
+      <button data-view="fusion">Combine Tags</button>
+      <button data-view="clusters">Groups &amp; Hierarchy</button>
+      <button data-view="landscape">2D Map &amp; Venn</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ===================== VIEW 0: ABOUT ===================== -->
+    <section class="view active" id="view-about">
+      <div class="about-wrap">
+        <div class="about-inner">
+          <div class="about-lead">
+            <h2>What is this?</h2>
+            <p>POI categorization is a complex subject. Clear taxonomies are always at odds with edge cases, and data providers often disagree on lexically ambiguous names: e.g. is a pizzeria a fast food restaurant? OpenStreetMap says yes, but Meta disagrees.</p>
+            <p>This is my attempt to use <a href="https://arxiv.org/abs/2010.04831" target="_blank" rel="noopener noreferrer">box embeddings</a> to effectively represent this ambiguity. Box embeddings are an embedding technique that turns categories into high-dimensional Venn diagrams: general categories like "Bar" become large boxes that contain smaller boxes like "Dive Bar" in the space, but may only partially overlap with a category like "Pub".</p>
+            <p>The space that these boxes inhabit reflects real-world relationships, and it's pretty fun to explore. It also allows us to seamlessly <em>translate between taxonomies</em>: in box space, questions like "what's the Meta category that best represents these records from other providers?" become trivial to answer. The caveat is that you need a good matcher for all this, but the upside is that basic phone-number matching gets you 99% of the way to a solid embedding (I checked).</p>
+            <p>Take a look around! I think box embeddings are really cool and probably worth thinking about as we try to answer similarly fuzzy &amp; relational questions at Overture.</p>
+            <p>P.S. -- beware, I did most of this with Copilot :-)</p>
+            <div class="about-providers" id="aboutProviders"></div>
+          </div>
+
+          <div>
+            <div class="about-section-title">Dataset &amp; Model</div>
+            <div class="about-stats" id="aboutStats"></div>
+          </div>
+
+          <div>
+            <div class="about-section-title">Explore</div>
+            <div class="about-grid">
+              <button class="about-card" data-goto="inspector">
+                <div class="about-card-head"><span>Tag Inspector</span><span>→</span></div>
+                <div class="about-card-desc">Pick any raw provider tag to see matching tags, broader categories that contain it, narrower sub-categories inside it, and partial overlaps.</div>
+              </button>
+              <button class="about-card" data-goto="fusion">
+                <div class="about-card-head"><span>Combine Tags</span><span>→</span></div>
+                <div class="about-card-desc">Combine 2–5 tags from different providers on one place to check whether they agree, see where their boxes overlap, or catch conflicts.</div>
+              </button>
+              <button class="about-card" data-goto="clusters">
+                <div class="about-card-head"><span>Groups &amp; Hierarchy</span><span>→</span></div>
+                <div class="about-card-desc">Browse tight same-meaning tag groups across providers, spot places where Overture splits equivalent tags apart, and inspect the learned parent → child tree.</div>
+              </button>
+              <button class="about-card" data-goto="landscape-venn">
+                <div class="about-card-head"><span>2D Map &amp; Venn</span><span>→</span></div>
+                <div class="about-card-desc">Browse all tags on a 2D scatter plot, or pick any topic to fit a live 2D Venn diagram from its pairwise overlap rates.</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="about-notes">
+            <div class="about-section-title" style="margin-bottom:0;">How to read the numbers</div>
+            <ul>
+              <li><b>Two-way percentages (<span class="mono">sel → oth</span> and <span class="mono">oth → sel</span>):</b> Overlap is directional. Almost every <b>Pizzeria</b> is a <b>Restaurant</b>, while only a small share of <b>Restaurants</b> are <b>Pizzerias</b>.</li>
+              <li><b>Inferred matches:</b> Pairs that never appeared together on the same place in the raw data. The model estimates their overlap through shared third-party providers (for example, linking Google and BrightQuery through Meta and Foursquare).</li>
+              <li><b>2D views:</b> The scatter plot shows tag similarity as points so dot size isn't mistaken for real overlap. Switching to the 2D Venn fits actual rectangles directly to the selected topic's overlap rates.</li>
+            </ul>
+          </div>
+
+          <div class="about-notes">
+            <div class="about-section-title" style="margin-bottom:0;">Analysis details</div>
+            <div class="about-details-grid">
+              <div class="about-details-block">
+                <h3>Data sources</h3>
+                <p>The counts come from about 37 million matched place records across six feeds that go into Overture Maps places: <b>Meta</b> (Facebook Page categories), <b>Foursquare</b> (hierarchical category labels), <b>BrightQuery</b> (business directory categories), <b>Microsoft</b> (Bing place categories), <b>AllThePlaces</b> (publicly scraped store-locator websites tagged with OpenStreetMap <span class="mono">key=value</span> tags), and <b>PinMeTo</b> (Google Business Profile <span class="mono">gcid:*</span> categories). Each provider keeps its original category string, without any upfront mapping or cleanup.</p>
+              </div>
+              <div class="about-details-block">
+                <h3>Entity matching &amp; bias check</h3>
+                <p>Records from different providers were linked with Overture's places matcher, giving 27.4 million cross-provider place matches across 182,372 tag pairs. Keeping tags with at least 20 matched places and pairs seen at least 5 times leaves 8,661 tags and 180,889 pairs, which still covers about 97% of all matched places. Because a matcher can use category similarity as one of its signals, we also tested a strict subset where matched records share an exact normalized phone number or exact website domain (20.7 million pairs, or 75.6% of matches). Across 103k comparable tag pairs, the phone/website-only overlap rates match the full set to <b>r = 0.991</b> (0.0057 MAE, 99.8% same direction), and retraining on anchored pairs alone recovers the same box structure.</p>
+              </div>
+              <div class="about-details-block">
+                <h3>How Overture categories factor in</h3>
+                <p>Overture's own category taxonomy was kept out of training. The model never sees Overture labels, tag text, or provider trees — it learns strictly from which places share tags across providers. After training, we attach each raw tag's most common Overture category for display and comparison. That makes it easy to check where unsupervised box groups agree with Overture's mapping (up to ~95% purity at tight overlap thresholds) and where Overture splits equivalent provider tags apart.</p>
+              </div>
+              <div class="about-details-block">
+                <h3>Model &amp; 2D projections</h3>
+                <p>Every tag is learned as an axis-aligned 32-dimensional box using <a href="https://arxiv.org/abs/2010.04831" target="_blank" rel="noopener noreferrer">Gumbel Box Embeddings</a>, trained on 100% of the filtered pairs to match both directions of empirical overlap (<span class="mono">matches(A, B) / count(B)</span> and <span class="mono">matches(A, B) / count(A)</span>), plus negative sampling of unseen pairs from the same provider pairs to push unrelated categories apart. Every number in <b>Tag Inspector</b>, <b>Combine Tags</b>, and <b>Groups &amp; Hierarchy</b> comes directly from exact 32D box volumes. The scatter view in <b>2D Map &amp; Venn</b> projects 32D box centers with PCA + t-SNE for browsing neighborhoods, while the 2D Venn views fit fresh 2D rectangles directly to the selected tags' pairwise overlap rates in the browser.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== VIEW 1: BOX INSPECTOR ===================== -->
+    <section class="view" id="view-inspector">
+      <aside class="sidebar">
+        <div class="sidebar-head">
+          <input type="search" id="tagSearch" placeholder="Search raw tags or Overture categories..." />
+          <div class="pill-row" id="sidebarProvPills"></div>
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+            <span class="preset-label">Quick Jump</span>
+            <select id="tagSort" style="width:auto; padding:3px 7px; font-size:11px;">
+              <option value="support">Sort: Most Places</option>
+              <option value="broad">Sort: Broadest</option>
+              <option value="narrow">Sort: Narrowest</option>
+            </select>
+          </div>
+          <div class="pill-row" id="quickPresets"></div>
+        </div>
+        <div class="tag-list" id="tagList"></div>
+      </aside>
+
+      <div class="inspector-main">
+        <div class="card selected-hero" id="selectedHero"></div>
+
+        <div class="filter-bar">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="preset-label">Compare against provider:</span>
+            <div class="pill-row" id="relProvPills"></div>
+          </div>
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; color:#6d28d9; cursor:pointer;" title="Show only pairs that never appeared on the same place in the raw data — predicted purely through shared third-party neighbors">
+            <input type="checkbox" id="zeroshotOnly" />
+            Inferred only (never directly matched)
+          </label>
+        </div>
+
+        <div class="rel-grid">
+          <div class="card rel-card">
+            <div class="card-head">
+              <span class="card-title">≈ Same Meaning <span class="card-hint">(Strong two-way match)</span></span>
+              <span class="mono" style="font-size:11px;color:var(--muted);" id="cntSyn"></span>
+            </div>
+            <div class="rel-list" id="listSyn"></div>
+          </div>
+
+          <div class="card rel-card">
+            <div class="card-head">
+              <span class="card-title">⊃ Broader Categories <span class="card-hint">(Contains this tag)</span></span>
+              <span class="mono" style="font-size:11px;color:var(--muted);" id="cntPar"></span>
+            </div>
+            <div class="rel-list" id="listPar"></div>
+          </div>
+
+          <div class="card rel-card">
+            <div class="card-head">
+              <span class="card-title">⊂ Narrower Sub-Categories <span class="card-hint">(Inside this tag)</span></span>
+              <span class="mono" style="font-size:11px;color:var(--muted);" id="cntChd"></span>
+            </div>
+            <div class="rel-list" id="listChd"></div>
+          </div>
+
+          <div class="card rel-card">
+            <div class="card-head">
+              <span class="card-title">∩ Partial Overlaps <span class="card-hint">(Partly shared places)</span></span>
+              <span class="mono" style="font-size:11px;color:var(--muted);" id="cntOvl"></span>
+            </div>
+            <div class="rel-list" id="listOvl"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== VIEW 2: MULTI-SOURCE FUSION ===================== -->
+    <section class="view" id="view-fusion">
+      <div class="fusion-wrap">
+        <div class="card" style="padding:14px; display:flex; flex-direction:column; gap:12px;">
+          <div>
+            <div class="card-title">Combine Provider Tags on One Place</div>
+            <div class="card-hint" style="margin-top:3px;">Pick 2–5 tags from different sources to see where their category boxes overlap and what kind of place they narrow down to.</div>
+          </div>
+
+          <div>
+            <div class="preset-label" style="margin-bottom:5px;">Try an Example</div>
+            <div class="pill-row" id="fusionPresets"></div>
+          </div>
+
+          <div style="position:relative;">
+            <input type="search" id="fusionSearch" placeholder="Add any raw tag to combine..." />
+            <div id="fusionSuggest" style="display:none; position:absolute; left:0; right:0; top:33px; z-index:30; background:#fff; border:1px solid var(--border-strong); border-radius:2px; max-height:220px; overflow-y:auto;"></div>
+          </div>
+
+          <div>
+            <div class="preset-label" style="margin-bottom:6px;">Selected Tags (<span id="fusionCount">0</span>)</div>
+            <div id="fusionSelectedList"></div>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:14px;">
+          <div id="fusionCoherence"></div>
+
+          <div class="card" style="padding:12px 14px;">
+            <div class="card-head">
+              <div>
+                <span class="card-title">How These Tags Overlap (2D Venn Fit)</span>
+                <div class="card-hint">Real 2D boxes fitted to these tags' pairwise overlap rates · Hover a box for exact overlap numbers</div>
+              </div>
+              <span class="stat-chip" id="fusionVennStats"></span>
+            </div>
+            <div class="fusion-canvas-wrap">
+              <canvas id="fusionCanvas"></canvas>
+            </div>
+          </div>
+
+          <div class="card" style="padding:12px 14px; display:flex; flex-direction:column; gap:10px;">
+            <div class="card-head">
+              <div>
+                <span class="card-title">Best Match in Each Provider's Taxonomy</span>
+                <div class="card-hint">Closest category tags to the combined overlap region</div>
+              </div>
+            </div>
+            <div class="pill-row" id="fusionTargetPills"></div>
+            <div class="rel-list" id="fusionResults" style="max-height:360px;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== VIEW 3: CLUSTERS & QA ===================== -->
+    <section class="view" id="view-clusters">
+      <div class="clusters-wrap">
+        <div class="pane">
+          <div class="pane-head">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <div>
+                <div class="card-title">Same-Meaning Groups Across Providers</div>
+                <div class="card-hint" id="clusterSummaryLine"></div>
+              </div>
+              <div class="pill-row" id="iouThrPills"></div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <input type="search" id="clusterSearch" placeholder="Filter groups by raw tag or Overture category..." style="flex:1; min-width:180px;" />
+              <button class="pill" id="qaSplitsToggle">Overture Splits Only</button>
+            </div>
+          </div>
+          <div class="pane-body" id="clusterList"></div>
+        </div>
+
+        <div class="pane">
+          <div class="pane-head">
+            <div class="card-title">Parent → Child Hierarchy (Biggest Broad Categories)</div>
+            <div class="card-hint" id="dagStatsLine"></div>
+            <input type="search" id="dagSearch" placeholder="Filter broad categories or sub-categories..." />
+          </div>
+          <div class="pane-body" id="dagList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== VIEW 4: 2D BOX LANDSCAPE ===================== -->
+    <section class="view" id="view-landscape">
+      <div class="map-wrap">
+        <div class="map-toolbar">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="pill-row" id="mapModePills">
+              <button class="pill active" data-mode="tsne">All Tags (2D Scatter, t-SNE)</button>
+              <button class="pill" data-mode="venn2d">2D Venn Diagram (Any Topic)</button>
+            </div>
+            <div class="pill-row" id="mapProvPills"></div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <input type="search" id="mapSearch" placeholder="Spotlight tag on map..." style="width:210px;" />
+            <button class="btn btn-sm" id="mapResetBtn">Reset View</button>
+          </div>
+        </div>
+        <div class="venn-subbar" id="vennSubbar">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1;">
+            <div style="position:relative; width:240px;">
+              <input type="search" id="vennSeedSearch" placeholder="Pick any tag to fit 2D Venn..." />
+              <div id="vennSeedSuggest" style="display:none; position:absolute; left:0; right:0; top:31px; z-index:40; background:#fff; border:1px solid var(--border-strong); border-radius:2px; max-height:240px; overflow-y:auto;"></div>
+            </div>
+            <div class="pill-row" id="vennTopicPills"></div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="stat-chip" id="vennFitStats"></span>
+          </div>
+        </div>
+        <div class="map-body">
+          <div class="canvas-host">
+            <canvas id="landscapeCanvas"></canvas>
+            <div class="map-tooltip" id="mapTooltip"></div>
+            <div class="map-legend" id="mapLegend">
+              Drag to pan · Scroll to zoom · t-SNE of 32D box centers (dot size = learned breadth) · Click any point to inspect in 32D
+            </div>
+          </div>
+          <aside class="venn-roster" id="vennRoster">
+            <div class="venn-roster-head">
+              <div class="card-title" id="vennRosterTitle">Boxes in this 2D Venn</div>
+              <div class="card-hint">Hover to highlight stacked boxes · Click to inspect or re-center</div>
+            </div>
+            <div class="venn-roster-list" id="vennRosterList"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="svgTip"></div>
+
+<script src="box_data.js"></script>
+<script>
+(() => {
+  const DATA = window.BOX_EXPLORER_DATA;
+  if (!DATA) {
+    document.body.innerHTML = "<p style='padding:24px'>Missing box_data.js. Run export_explorer_data.py first.</p>";
+    return;
+  }
+
+  const EULER_GAMMA = 0.5772156649015329;
+  const N = DATA.meta.n_tags;
+  const D = DATA.meta.dim;
+  const BETA = DATA.meta.beta;
+  const TAU = DATA.meta.tau;
+  const LOG_TAU = Math.log(TAU);
+  const PROVIDERS = DATA.meta.providers;
+
+  const PROV_STYLE = {
+    meta:         { label: "Meta",             color: "#2563EB", bg: "#EFF6FF", bd: "#BFDBFE" },
+    foursquare:   { label: "Foursquare",       color: "#D97706", bg: "#FFFBEB", bd: "#FDE68A" },
+    brightquery:  { label: "BrightQuery",      color: "#7C3AED", bg: "#F5F3FF", bd: "#DDD6FE" },
+    microsoft:    { label: "Microsoft",        color: "#059669", bg: "#ECFDF5", bd: "#A7F3D0" },
+    alltheplaces: { label: "OSM (ATP)",        color: "#DC2626", bg: "#FEF2F2", bd: "#FECACA" },
+    pinmeto:      { label: "Google (PinMeTo)", color: "#0891B2", bg: "#ECFEFF", bd: "#A5F3FC" },
+  };
+
+  // Decode base64 typed arrays
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  const zMin = new Float32Array(b64ToBytes(DATA.z_min_b64));
+  const zMax = new Float32Array(b64ToBytes(DATA.z_max_b64));
+  const logVol = new Float32Array(b64ToBytes(DATA.log_vol_b64));
+  const volPct = new Float32Array(b64ToBytes(DATA.vol_pct_b64));
+  const x2d = new Float32Array(b64ToBytes(DATA.x2d_b64));
+  const y2d = new Float32Array(b64ToBytes(DATA.y2d_b64));
+
+  // Build tag lookup
+  const tags = DATA.tags.map((t, id) => {
+    const prov = PROVIDERS[t[0]];
+    const raw = t[1];
+    const shortRaw = raw.includes(">") ? raw.split(">").pop().trim() : raw;
+    return {
+      id,
+      prov,
+      raw,
+      shortRaw,
+      full: prov + ":" + raw,
+      support: t[2],
+      ovf: t[3] || "",
+      searchKey: (prov + " " + PROV_STYLE[prov].label + " " + raw + " " + (t[3] || "")).toLowerCase(),
+    };
+  });
+  const tagByFull = new Map(tags.map(t => [t.full, t.id]));
+
+  // Build empirical lookup: adj[a].get(b) = [p_a_given_b, p_b_given_a, count, anchorPct]
+  const empAdj = Array.from({ length: N }, () => new Map());
+  {
+    const ea = new Int32Array(b64ToBytes(DATA.emp.a_b64));
+    const eb = new Int32Array(b64ToBytes(DATA.emp.b_b64));
+    const epab = new Int16Array(b64ToBytes(DATA.emp.pab_b64));
+    const epba = new Int16Array(b64ToBytes(DATA.emp.pba_b64));
+    const ecnt = new Int32Array(b64ToBytes(DATA.emp.cnt_b64));
+    const eanc = new Int8Array(b64ToBytes(DATA.emp.anc_b64));
+    for (let i = 0; i < DATA.emp.n; i++) {
+      const a = ea[i], b = eb[i];
+      const pAB = epab[i] / 1000, pBA = epba[i] / 1000, c = ecnt[i], anc = eanc[i];
+      empAdj[a].set(b, [pAB, pBA, c, anc]);
+      empAdj[b].set(a, [pBA, pAB, c, anc]);
+    }
+  }
+
+  // Exact 32D Gumbel Box Math (matches models.py)
+  function logAddExp(a, b) {
+    if (a > b) return a + Math.log1p(Math.exp(b - a));
+    return b + Math.log1p(Math.exp(a - b));
+  }
+  function logSoftplus(u) {
+    if (u < -15.0) return u;
+    if (u > 25.0) return Math.log(u);
+    return Math.log(Math.log1p(Math.exp(u)));
+  }
+  function boxLogVolume(minArr, maxArr, offset = 0) {
+    let s = 0;
+    const shift = 2.0 * EULER_GAMMA * BETA;
+    for (let d = 0; d < D; d++) {
+      const u = (maxArr[offset + d] - minArr[offset + d] - shift) / TAU;
+      s += LOG_TAU + logSoftplus(u);
+    }
+    return s;
+  }
+
+  // Compute P(other | queryBox) and P(queryBox | other) against ALL 6,376 tags (~3ms!)
+  function queryAllBoxes(qMin, qMax, qLogVol) {
+    const pOtherGivenQ = new Float32Array(N);
+    const pQGivenOther = new Float32Array(N);
+    const iou = new Float32Array(N);
+    const invBeta = 1.0 / BETA;
+    const shift = 2.0 * EULER_GAMMA * BETA;
+    const invTau = 1.0 / TAU;
+
+    // Pre-divide query coordinates by beta
+    const qMinB = new Float32Array(D);
+    const qMaxNB = new Float32Array(D);
+    for (let d = 0; d < D; d++) {
+      qMinB[d] = qMin[d] * invBeta;
+      qMaxNB[d] = -qMax[d] * invBeta;
+    }
+
+    for (let i = 0; i < N; i++) {
+      const off = i * D;
+      let lvi = 0;
+      for (let d = 0; d < D; d++) {
+        const imin = BETA * logAddExp(qMinB[d], zMin[off + d] * invBeta);
+        const imax = -BETA * logAddExp(qMaxNB[d], -zMax[off + d] * invBeta);
+        const u = (imax - imin - shift) * invTau;
+        lvi += LOG_TAU + logSoftplus(u);
+      }
+      const lpOGQ = Math.min(-1e-7, lvi - qLogVol);
+      const lpQGO = Math.min(-1e-7, lvi - logVol[i]);
+      const p1 = Math.exp(lpOGQ);
+      const p2 = Math.exp(lpQGO);
+      pOtherGivenQ[i] = p1;
+      pQGivenOther[i] = p2;
+      iou[i] = (p1 * p2) / (p1 + p2 - p1 * p2 + 1e-12);
+    }
+    return { pOtherGivenQ, pQGivenOther, iou };
+  }
+
+  // Exact N-way Gumbel intersection of tag indices
+  function intersectTags(idList) {
+    const outMin = new Float32Array(D);
+    const outMax = new Float32Array(D);
+    const invBeta = 1.0 / BETA;
+    for (let d = 0; d < D; d++) {
+      let accMin = zMin[idList[0] * D + d] * invBeta;
+      let accMax = -zMax[idList[0] * D + d] * invBeta;
+      for (let k = 1; k < idList.length; k++) {
+        accMin = logAddExp(accMin, zMin[idList[k] * D + d] * invBeta);
+        accMax = logAddExp(accMax, -zMax[idList[k] * D + d] * invBeta);
+      }
+      outMin[d] = BETA * accMin;
+      outMax[d] = -BETA * accMax;
+    }
+    const lv = boxLogVolume(outMin, outMax, 0);
+    return { min: outMin, max: outMax, logVol: lv };
+  }
+
+  // Helpers
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+  const fmtPct = v => (v * 100).toFixed(1) + "%";
+  const fmtNum = n => n.toLocaleString();
+  function provBadge(prov, compact = false) {
+    const s = PROV_STYLE[prov];
+    return `<span class="prov-badge" style="color:${s.color};background:${s.bg};border-color:${s.bd}">
+      <span class="prov-dot" style="background:${s.color}"></span>${compact ? s.label.split(" ")[0] : s.label}
+    </span>`;
+  }
+
+  // Populate About page stats & provider counts
+  (() => {
+    const provCounts = {};
+    for (const t of tags) provCounts[t.prov] = (provCounts[t.prov] || 0) + 1;
+    document.getElementById("aboutProviders").innerHTML = PROVIDERS.map(p => {
+      const s = PROV_STYLE[p];
+      return `<span class="prov-badge" style="color:${s.color};background:${s.bg};border-color:${s.bd}">
+        <span class="prov-dot" style="background:${s.color}"></span>${s.label} · ${fmtNum(provCounts[p] || 0)} tags
+      </span>`;
+    }).join("");
+
+    const pairCount = DATA.emp?.n || 0;
+    document.getElementById("aboutStats").innerHTML = `
+      <div class="about-stat">
+        <div class="about-stat-val">${fmtNum(N)}</div>
+        <div class="about-stat-lbl">Raw category tags across ${PROVIDERS.length} providers</div>
+      </div>
+      <div class="about-stat">
+        <div class="about-stat-val">27.4M</div>
+        <div class="about-stat-lbl">Matched place pairs across 37M raw records</div>
+      </div>
+      <div class="about-stat">
+        <div class="about-stat-val">${fmtNum(pairCount)}</div>
+        <div class="about-stat-lbl">Observed cross-provider category pairs</div>
+      </div>
+      <div class="about-stat">
+        <div class="about-stat-val">100%</div>
+        <div class="about-stat-lbl">Full dataset trained (nothing held out)</div>
+      </div>
+    `;
+
+    document.querySelectorAll(".about-card[data-goto]").forEach(btn => {
+      btn.onclick = () => {
+        const dest = btn.dataset.goto;
+        if (dest === "landscape-venn") {
+          state.mapMode = "venn2d";
+          switchView("landscape");
+        } else {
+          switchView(dest);
+        }
+      };
+    });
+  })();
+
+  // Global tooltip for SVG
+  const svgTip = document.getElementById("svgTip");
+  function showSvgTip(evt, html) {
+    svgTip.innerHTML = html;
+    svgTip.style.display = "block";
+    const x = Math.min(window.innerWidth - 335, evt.clientX + 14);
+    const y = Math.min(window.innerHeight - 130, evt.clientY + 14);
+    svgTip.style.left = x + "px";
+    svgTip.style.top = y + "px";
+  }
+  function hideSvgTip() { svgTip.style.display = "none"; }
+
+  // =========================================================================
+  // STATE & NAVIGATION
+  // =========================================================================
+  const state = {
+    activeView: "about",
+    selectedId: tagByFull.get("foursquare:Health and Medicine > Dentist") ?? 0,
+    sidebarProv: "all",
+    sidebarQuery: "",
+    sidebarSort: "support",
+    relProv: "all",
+    zeroshotOnly: false,
+    fusionIds: [],
+    fusionTarget: "all",
+    clusterThr: "0.40",
+    clusterQuery: "",
+    clusterQaOnly: false,
+    dagQuery: "",
+    mapMode: "tsne",
+    mapProvs: new Set(PROVIDERS),
+    mapSearch: "",
+  };
+
+  // Seed default Fusion scenario
+  function findTagFallback(candidates) {
+    for (const c of candidates) if (tagByFull.has(c)) return tagByFull.get(c);
+    return 0;
+  }
+  state.fusionIds = [
+    findTagFallback(["meta:pizza_restaurant"]),
+    findTagFallback(["alltheplaces:amenity=fast_food"]),
+    findTagFallback(["foursquare:Dining and Drinking > Restaurant > Pizzeria"]),
+  ].filter((v, i, a) => a.indexOf(v) === i);
+
+  function switchView(viewName) {
+    state.activeView = viewName;
+    document.querySelectorAll("#mainNav button").forEach(b => b.classList.toggle("active", b.dataset.view === viewName));
+    document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + viewName));
+    if (viewName === "fusion") renderFusion();
+    if (viewName === "clusters") { renderClusters(); renderDag(); }
+    if (viewName === "landscape") { resizeCanvas(); drawLandscape(); }
+  }
+  document.getElementById("mainNav").addEventListener("click", e => {
+    const btn = e.target.closest("button[data-view]");
+    if (btn) switchView(btn.dataset.view);
+  });
+
+  function selectTag(id, switchToInspector = false) {
+    state.selectedId = id;
+    if (switchToInspector && state.activeView !== "inspector") switchView("inspector");
+    renderSidebarList();
+    renderInspector();
+  }
+
+  // =========================================================================
+  // VIEW 1: BOX INSPECTOR & LOCAL VENN
+  // =========================================================================
+  const QUICK_PRESETS = [
+    ["Dentist", "foursquare:Health and Medicine > Dentist"],
+    ["Fast Food", "alltheplaces:amenity=fast_food"],
+    ["Coffee Shop", "meta:coffee_shop"],
+    ["Jewelry Store", "meta:jewelry_store"],
+    ["Cinema", "meta:cinema"],
+    ["Gas Station", "foursquare:Travel and Transportation > Fuel Station"],
+    ["Veterinarian", "meta:veterinarian"],
+    ["Liquor Store", "foursquare:Retail > Food and Beverage Retail > Liquor Store"],
+    ["Gym", "foursquare:Sports and Recreation > Gym and Studio"],
+    ["Pharmacy", "alltheplaces:amenity=pharmacy"],
+  ];
+
+  function buildInspectorControls() {
+    // Sidebar provider pills
+    const sp = document.getElementById("sidebarProvPills");
+    const rp = document.getElementById("relProvPills");
+    const makeProvPills = (el, currentVal, onPick) => {
+      el.innerHTML = `<button class="pill ${currentVal==="all"?"active":""}" data-p="all">All</button>` +
+        PROVIDERS.map(p => {
+          const s = PROV_STYLE[p];
+          const act = currentVal === p;
+          return `<button class="pill ${act?"active":""}" data-p="${p}" style="${act ? `background:${s.color};border-color:${s.color};color:#fff;` : ""}">
+            <span class="prov-dot" style="background:${act?"#fff":s.color}"></span>${s.label.split(" ")[0]}
+          </button>`;
+        }).join("");
+      el.onclick = e => {
+        const b = e.target.closest("button[data-p]");
+        if (!b) return;
+        onPick(b.dataset.p);
+      };
+    };
+    const refreshPills = () => {
+      makeProvPills(sp, state.sidebarProv, p => { state.sidebarProv = p; refreshPills(); renderSidebarList(); });
+      makeProvPills(rp, state.relProv, p => { state.relProv = p; refreshPills(); renderInspector(); });
+    };
+    refreshPills();
+
+    // Quick presets
+    const qp = document.getElementById("quickPresets");
+    qp.innerHTML = QUICK_PRESETS
+      .filter(([, full]) => tagByFull.has(full))
+      .map(([lbl, full]) => `<button class="pill" data-id="${tagByFull.get(full)}">${lbl}</button>`)
+      .join("");
+    qp.onclick = e => {
+      const b = e.target.closest("button[data-id]");
+      if (b) selectTag(Number(b.dataset.id));
+    };
+
+    document.getElementById("tagSearch").addEventListener("input", e => {
+      state.sidebarQuery = e.target.value.trim().toLowerCase();
+      renderSidebarList();
+    });
+    document.getElementById("tagSort").addEventListener("change", e => {
+      state.sidebarSort = e.target.value;
+      renderSidebarList();
+    });
+    document.getElementById("zeroshotOnly").addEventListener("change", e => {
+      state.zeroshotOnly = e.target.checked;
+      renderInspector();
+    });
+  }
+
+  function renderSidebarList() {
+    const q = state.sidebarQuery;
+    const p = state.sidebarProv;
+    const filtered = [];
+    for (let i = 0; i < N; i++) {
+      const t = tags[i];
+      if (p !== "all" && t.prov !== p) continue;
+      if (q && !t.searchKey.includes(q)) continue;
+      filtered.push(t);
+    }
+    if (state.sidebarSort === "support") filtered.sort((a, b) => b.support - a.support);
+    else if (state.sidebarSort === "broad") filtered.sort((a, b) => logVol[b.id] - logVol[a.id]);
+    else filtered.sort((a, b) => logVol[a.id] - logVol[b.id]);
+
+    const slice = filtered.slice(0, 120);
+    const listEl = document.getElementById("tagList");
+    if (!slice.length) {
+      listEl.innerHTML = `<div class="empty-state">No tags match that filter.</div>`;
+      return;
+    }
+    listEl.innerHTML = slice.map(t => {
+      const s = PROV_STYLE[t.prov];
+      const sel = t.id === state.selectedId ? "selected" : "";
+      return `<div class="tag-row ${sel}" data-id="${t.id}">
+        <div class="tag-row-top">
+          <span class="tag-name">${esc(t.shortRaw)}</span>
+          <span class="prov-dot" style="background:${s.color}" title="${s.label}"></span>
+        </div>
+        <div class="tag-meta">
+          <span>${esc(t.ovf ? "overture: " + t.ovf : s.label)}</span>
+          <span class="mono">${fmtNum(t.support)}</span>
+        </div>
+      </div>`;
+    }).join("");
+    listEl.onclick = e => {
+      const row = e.target.closest(".tag-row[data-id]");
+      if (row) selectTag(Number(row.dataset.id));
+    };
+  }
+
+  function renderInspector() {
+    const id = state.selectedId;
+    const t = tags[id];
+    const pct = volPct[id];
+    const breadthLbl = pct >= 75 ? "Broad" : pct >= 35 ? "Mid-level" : "Narrow";
+
+    // Hero card
+    document.getElementById("selectedHero").innerHTML = `
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          ${provBadge(t.prov)}
+          <span class="stat-chip">${fmtNum(t.support)} matched places</span>
+          ${t.ovf ? `<span class="stat-chip" title="Overture's category for these places (not used during training)">Overture category: <b>${esc(t.ovf)}</b></span>` : ""}
+        </div>
+        <div class="hero-title">${esc(t.raw)}</div>
+        <div class="hero-sub">
+          <div class="breadth-wrap">
+            <span>Scope: <b>${breadthLbl}</b> (broader than ${pct.toFixed(0)}% of tags)</span>
+            <div class="breadth-bar"><div class="breadth-fill" style="width:${pct.toFixed(1)}%"></div></div>
+          </div>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <button class="btn btn-primary" id="addToFusionBtn">+ Combine with Other Tags</button>
+        <button class="btn" id="fitVenn2dBtn">Show 2D Venn</button>
+        <button class="btn" id="locateOnMapBtn">Find on 2D Scatter</button>
+      </div>
+    `;
+    document.getElementById("addToFusionBtn").onclick = () => {
+      if (!state.fusionIds.includes(id)) state.fusionIds.push(id);
+      switchView("fusion");
+    };
+    document.getElementById("fitVenn2dBtn").onclick = () => {
+      openVenn2dForTag(id);
+    };
+    document.getElementById("locateOnMapBtn").onclick = () => {
+      state.mapMode = "tsne";
+      state.mapSearch = t.shortRaw;
+      document.getElementById("mapSearch").value = t.shortRaw;
+      switchView("landscape");
+      syncMapModeUI();
+      focusMapOnTag(id);
+    };
+
+    // Run exact 32D query against all 6,376 tags
+    const qMin = zMin.subarray(id * D, (id + 1) * D);
+    const qMax = zMax.subarray(id * D, (id + 1) * D);
+    const { pOtherGivenQ, pQGivenOther, iou } = queryAllBoxes(qMin, qMax, logVol[id]);
+
+    const syns = [], parents = [], children = [], overlaps = [];
+    for (let i = 0; i < N; i++) {
+      if (i === id) continue;
+      if (state.relProv !== "all" && tags[i].prov !== state.relProv) continue;
+      const emp = empAdj[id].get(i);
+      if (state.zeroshotOnly && emp) continue;
+
+      const pO = pOtherGivenQ[i]; // P(other | selected)
+      const pS = pQGivenOther[i]; // P(selected | other)
+      const iv = iou[i];
+      if (pO < 0.08 && pS < 0.08 && iv < 0.12) continue;
+
+      const rec = { id: i, pO, pS, iou: iv, emp };
+      if (iv >= 0.28 || (pO >= 0.45 && pS >= 0.45)) {
+        syns.push(rec);
+      } else if (pO >= 0.45 && pO - pS >= 0.15) {
+        parents.push(rec);
+      } else if (pS >= 0.45 && pS - pO >= 0.15) {
+        children.push(rec);
+      } else if ((pO >= 0.15 && pS >= 0.10) || (pS >= 0.15 && pO >= 0.10)) {
+        overlaps.push(rec);
+      }
+    }
+
+    syns.sort((a, b) => b.iou - a.iou);
+    parents.sort((a, b) => (b.pO - b.pS * 0.4) - (a.pO - a.pS * 0.4));
+    children.sort((a, b) => (b.pS - b.pO * 0.4) - (a.pS - a.pO * 0.4));
+    overlaps.sort((a, b) => (b.pO + b.pS) - (a.pO + a.pS));
+
+    renderRelList("listSyn", "cntSyn", syns.slice(0, 30), "iou");
+    renderRelList("listPar", "cntPar", parents.slice(0, 30), "par");
+    renderRelList("listChd", "cntChd", children.slice(0, 30), "chd");
+    renderRelList("listOvl", "cntOvl", overlaps.slice(0, 30), "ovl");
+  }
+
+  function renderRelList(elId, cntId, rows, kind) {
+    document.getElementById(cntId).textContent = `${rows.length} shown`;
+    const el = document.getElementById(elId);
+    if (!rows.length) {
+      el.innerHTML = `<div class="empty-state">None matching current filters.</div>`;
+      return;
+    }
+    el.innerHTML = rows.map(r => {
+      const ot = tags[r.id];
+      const badge = r.emp
+        ? `<span class="emp-badge emp-obs" title="Directly matched on ${fmtNum(r.emp[2])} places in Athena (${r.emp[3]}% shared phone or website)">${fmtNum(r.emp[2])} matches</span>`
+        : `<span class="emp-badge emp-zs" title="Never matched directly on the same place — inferred through shared third-party neighbors">Inferred</span>`;
+      const scoreBadge = kind === "iou"
+        ? `<span class="mono" style="font-weight:700;color:#2563eb;font-size:11px;">${Math.round(r.iou * 100)}% overlap</span>`
+        : "";
+      return `<div class="rel-item" data-id="${r.id}">
+        <div class="rel-item-top">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+            ${provBadge(ot.prov, true)}
+            <span class="tag-name" style="font-size:12px;" title="${esc(ot.raw)}">${esc(ot.shortRaw)}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            ${scoreBadge}
+            ${badge}
+          </div>
+        </div>
+        <div class="rel-bars">
+          <div class="mini-bar-wrap" title="Share of selected tag's places that also have this tag">
+            <span style="color:var(--muted);width:66px;">sel → oth</span>
+            <div class="mini-track"><div class="mini-fill-a" style="width:${(r.pO*100).toFixed(1)}%"></div></div>
+            <span class="mono" style="width:36px;text-align:right;">${fmtPct(r.pO)}</span>
+          </div>
+          <div class="mini-bar-wrap" title="Share of this tag's places that also have the selected tag">
+            <span style="color:var(--muted);width:66px;">oth → sel</span>
+            <div class="mini-track"><div class="mini-fill-b" style="width:${(r.pS*100).toFixed(1)}%"></div></div>
+            <span class="mono" style="width:36px;text-align:right;">${fmtPct(r.pS)}</span>
+          </div>
+        </div>
+      </div>`;
+    }).join("");
+    el.onclick = e => {
+      const it = e.target.closest(".rel-item[data-id]");
+      if (it) selectTag(Number(it.dataset.id));
+    };
+  }
+
+  // =========================================================================
+  // VIEW 2: MULTI-SOURCE FUSION SANDBOX
+  // =========================================================================
+  const FUSION_PRESETS = [
+    ["Pizza Fast Food", ["meta:pizza_restaurant", "alltheplaces:amenity=fast_food", "foursquare:Dining and Drinking > Restaurant > Pizzeria"]],
+    ["Cafe + Bakery", ["alltheplaces:amenity=cafe", "foursquare:Dining and Drinking > Bakery"]],
+    ["Dental Specialist", ["foursquare:Health and Medicine > Dentist", "brightquery:Prosthodontist"]],
+    ["Liquor Monopoly", ["foursquare:Retail > Food and Beverage Retail > Liquor Store", "microsoft:beer_wine_and_spirits", "pinmeto:gcid:alcohol_retail_monopoly"]],
+    ["Conflict Test", ["meta:pharmacy", "meta:dentist"]],
+  ];
+
+  function buildFusionControls() {
+    const fp = document.getElementById("fusionPresets");
+    fp.innerHTML = FUSION_PRESETS.map(([lbl], idx) => `<button class="pill" data-pidx="${idx}">${lbl}</button>`).join("");
+    fp.onclick = e => {
+      const b = e.target.closest("button[data-pidx]");
+      if (!b) return;
+      const [, list] = FUSION_PRESETS[Number(b.dataset.pidx)];
+      state.fusionIds = list.filter(x => tagByFull.has(x)).map(x => tagByFull.get(x));
+      renderFusion();
+    };
+
+    const inp = document.getElementById("fusionSearch");
+    const sug = document.getElementById("fusionSuggest");
+    inp.addEventListener("input", () => {
+      const q = inp.value.trim().toLowerCase();
+      if (!q) { sug.style.display = "none"; return; }
+      const hits = [];
+      for (let i = 0; i < N; i++) {
+        if (tags[i].searchKey.includes(q)) hits.push(tags[i]);
+      }
+      hits.sort((a, b) => b.support - a.support);
+      const top = hits.slice(0, 18);
+      if (!top.length) { sug.style.display = "none"; return; }
+      sug.style.display = "block";
+      sug.innerHTML = top.map(t => `
+        <div class="tag-row" data-id="${t.id}" style="padding:6px 10px;border-bottom:1px solid #f1f5f9;">
+          <div class="tag-row-top">
+            <span class="tag-name" style="font-size:12px;">${esc(t.raw)}</span>
+            ${provBadge(t.prov, true)}
+          </div>
+        </div>
+      `).join("");
+    });
+    sug.onclick = e => {
+      const r = e.target.closest(".tag-row[data-id]");
+      if (!r) return;
+      const id = Number(r.dataset.id);
+      if (!state.fusionIds.includes(id) && state.fusionIds.length < 5) state.fusionIds.push(id);
+      inp.value = "";
+      sug.style.display = "none";
+      renderFusion();
+    };
+    document.addEventListener("click", e => {
+      if (!e.target.closest("#fusionSearch") && !e.target.closest("#fusionSuggest")) sug.style.display = "none";
+    });
+  }
+
+  function renderFusion() {
+    document.getElementById("fusionCount").textContent = state.fusionIds.length;
+    const listEl = document.getElementById("fusionSelectedList");
+    if (!state.fusionIds.length) {
+      listEl.innerHTML = `<div class="empty-state">Pick a preset or add 2+ tags to compute their overlap.</div>`;
+      document.getElementById("fusionCoherence").innerHTML = "";
+      document.getElementById("fusionVennStats").textContent = "";
+      fusionVennState = null;
+      drawFusionVenn();
+      document.getElementById("fusionResults").innerHTML = "";
+      return;
+    }
+    listEl.innerHTML = state.fusionIds.map(id => {
+      const t = tags[id];
+      return `<div class="fusion-chip">
+        <div style="min-width:0;">
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+            ${provBadge(t.prov, true)}
+            <span class="mono" style="font-size:10.5px;color:var(--muted);">broader than ${volPct[id].toFixed(0)}%</span>
+          </div>
+          <div class="tag-name" style="font-size:12px;cursor:pointer;" data-jump="${id}">${esc(t.raw)}</div>
+        </div>
+        <button class="fusion-remove" data-rem="${id}" title="Remove">×</button>
+      </div>`;
+    }).join("");
+    listEl.onclick = e => {
+      const rem = e.target.closest("button[data-rem]");
+      if (rem) {
+        state.fusionIds = state.fusionIds.filter(x => x !== Number(rem.dataset.rem));
+        renderFusion();
+        return;
+      }
+      const jmp = e.target.closest("[data-jump]");
+      if (jmp) selectTag(Number(jmp.dataset.jump), true);
+    };
+
+    // Exact N-way intersection
+    const inter = intersectTags(state.fusionIds);
+    const minInputVol = Math.min(...state.fusionIds.map(id => logVol[id]));
+    const coherence = Math.exp(Math.min(0, inter.logVol - minInputVol));
+
+    let cohClass = "coh-good", cohLabel = "Strong Agreement", cohDesc = "These tags agree cleanly and narrow the place down to a specific type.";
+    if (coherence < 0.003) {
+      cohClass = "coh-bad"; cohLabel = "Tags Conflict";
+      cohDesc = "Almost zero overlap between these boxes — these tags rarely describe the same place (likely a bad match or stale record).";
+    } else if (coherence < 0.15) {
+      cohClass = "coh-mid"; cohLabel = "Partial Overlap";
+      cohDesc = "These tags overlap on a smaller slice of places (for example, a cafe that is also a bakery).";
+    }
+
+    document.getElementById("fusionCoherence").innerHTML = `
+      <div class="coherence-banner ${cohClass}">
+        <div>
+          <div style="font-weight:700;font-size:13.5px;">${cohLabel}</div>
+          <div style="font-size:12px;margin-top:2px;">${cohDesc}</div>
+        </div>
+        <div style="text-align:right;">
+          <div class="mono" style="font-size:17px;font-weight:800;">${coherence < 0.001 ? "<0.1%" : fmtPct(coherence)}</div>
+          <div style="font-size:10.5px;">overlap share</div>
+        </div>
+      </div>
+    `;
+
+    // Fit real 2D Venn boxes to the selected fusion tags
+    const fusionPicked = state.fusionIds.map(id => ({ id, role: "Input", pO: 1, pS: 1, iou: 1 }));
+    const fitRes = optimizeBoxes2D(fusionPicked);
+    fusionVennState = { ...fitRes, coherence, hoveredTag: null };
+    document.getElementById("fusionVennStats").textContent =
+      `${fitRes.boxes.length} ${fitRes.boxes.length === 1 ? "box" : "boxes"} · avg fit error ${(fitRes.mae * 100).toFixed(1)}% · ${fitRes.fitMs}ms`;
+    drawFusionVenn();
+
+    // Target projection pills
+    const tp = document.getElementById("fusionTargetPills");
+    const targetOpts = [["all", "All Providers"], ["overture", "Overture (Inferred)"], ...PROVIDERS.map(p => [p, PROV_STYLE[p].label])];
+    tp.innerHTML = targetOpts.map(([val, lbl]) => {
+      const act = state.fusionTarget === val;
+      return `<button class="pill ${act?"active":""}" data-t="${val}">${lbl}</button>`;
+    }).join("");
+    tp.onclick = e => {
+      const b = e.target.closest("button[data-t]");
+      if (!b) return;
+      state.fusionTarget = b.dataset.t;
+      renderFusion();
+    };
+
+    // Project fused 32D box onto target taxonomy
+    const resEl = document.getElementById("fusionResults");
+    if (coherence < 0.003) {
+      resEl.innerHTML = `<div class="empty-state">These tags conflict and don't share an overlap region.</div>`;
+      return;
+    }
+
+    const { pOtherGivenQ, pQGivenOther, iou } = queryAllBoxes(inter.min, inter.max, inter.logVol);
+
+    if (state.fusionTarget === "overture") {
+      // Aggregate inferred Overture scores across all 6 raw provider boxes (never seen during training!)
+      const ovfMap = new Map();
+      for (let i = 0; i < N; i++) {
+        const oc = tags[i].ovf;
+        if (!oc) continue;
+        const score = 0.65 * pOtherGivenQ[i] + 0.35 * iou[i];
+        if (score < 0.05) continue;
+        const cur = ovfMap.get(oc) || { oc, bestScore: 0, maxP: 0, maxIou: 0, provs: new Set() };
+        if (score > cur.bestScore) cur.bestScore = score;
+        if (pOtherGivenQ[i] > cur.maxP) cur.maxP = pOtherGivenQ[i];
+        if (iou[i] > cur.maxIou) cur.maxIou = iou[i];
+        if (pOtherGivenQ[i] > 0.25) cur.provs.add(tags[i].prov);
+        ovfMap.set(oc, cur);
+      }
+      const ranked = Array.from(ovfMap.values()).sort((a, b) => b.bestScore - a.bestScore).slice(0, 20);
+      resEl.innerHTML = ranked.map((r, idx) => `
+        <div class="rel-item" style="cursor:default;">
+          <div class="rel-item-top">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="mono" style="color:var(--muted);width:20px;">#${idx+1}</span>
+              <span class="tag-name">${esc(r.oc)}</span>
+            </div>
+            <span class="mono" style="font-weight:700;color:#2563eb;">Match ${fmtPct(r.maxP)} · ${Math.round(r.maxIou * 100)}% overlap</span>
+          </div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;">
+            ${Array.from(r.provs).map(p => provBadge(p, true)).join("")}
+          </div>
+        </div>
+      `).join("");
+      return;
+    }
+
+    const rows = [];
+    for (let i = 0; i < N; i++) {
+      if (state.fusionTarget !== "all" && tags[i].prov !== state.fusionTarget) continue;
+      const p1 = pOtherGivenQ[i], p2 = pQGivenOther[i], iv = iou[i];
+      const rankScore = 0.60 * p1 + 0.40 * iv;
+      if (p1 < 0.05 && iv < 0.05) continue;
+      rows.push({ id: i, p1, p2, iv, rankScore, isInput: state.fusionIds.includes(i) });
+    }
+    rows.sort((a, b) => b.rankScore - a.rankScore);
+    resEl.innerHTML = rows.slice(0, 25).map((r, idx) => {
+      const ot = tags[r.id];
+      return `<div class="rel-item" data-id="${r.id}">
+        <div class="rel-item-top">
+          <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+            <span class="mono" style="color:var(--muted);width:22px;">#${idx+1}</span>
+            ${provBadge(ot.prov, true)}
+            <span class="tag-name" style="font-size:12px;">${esc(ot.raw)}</span>
+            ${r.isInput ? `<span class="emp-badge emp-obs">input</span>` : ""}
+          </div>
+          <span class="mono" style="font-weight:700;color:#2563eb;font-size:11.5px;">${Math.round(r.iv * 100)}% overlap</span>
+        </div>
+        <div class="rel-bars">
+          <div class="mini-bar-wrap" title="Chance this place fits inside the target tag">
+            <span style="color:var(--muted);width:76px;">place → tag</span>
+            <div class="mini-track"><div class="mini-fill-a" style="width:${(r.p1*100).toFixed(1)}%"></div></div>
+            <span class="mono" style="width:38px;text-align:right;">${fmtPct(r.p1)}</span>
+          </div>
+          <div class="mini-bar-wrap" title="Share of the target tag covered by this overlap">
+            <span style="color:var(--muted);width:76px;">tag → place</span>
+            <div class="mini-track"><div class="mini-fill-b" style="width:${(r.p2*100).toFixed(1)}%"></div></div>
+            <span class="mono" style="width:38px;text-align:right;">${fmtPct(r.p2)}</span>
+          </div>
+        </div>
+      </div>`;
+    }).join("");
+    resEl.onclick = e => {
+      const it = e.target.closest(".rel-item[data-id]");
+      if (it) selectTag(Number(it.dataset.id), true);
+    };
+  }
+
+  // =========================================================================
+  // VIEW 3: UNIFIED CLUSTERS & OVERTURE QA AUDIT + DAG
+  // =========================================================================
+  function buildClusterControls() {
+    const ip = document.getElementById("iouThrPills");
+    const renderThr = () => {
+      ip.innerHTML = ["0.30", "0.40", "0.50"].map(thr =>
+        `<button class="pill ${state.clusterThr===thr?"active":""}" data-thr="${thr}">Overlap ≥ ${Math.round(Number(thr)*100)}%</button>`
+      ).join("");
+    };
+    renderThr();
+    ip.onclick = e => {
+      const b = e.target.closest("button[data-thr]");
+      if (!b) return;
+      state.clusterThr = b.dataset.thr;
+      renderThr();
+      renderClusters();
+    };
+
+    const qaBtn = document.getElementById("qaSplitsToggle");
+    qaBtn.onclick = () => {
+      state.clusterQaOnly = !state.clusterQaOnly;
+      qaBtn.classList.toggle("qa-active", state.clusterQaOnly);
+      renderClusters();
+    };
+
+    document.getElementById("clusterSearch").addEventListener("input", e => {
+      state.clusterQuery = e.target.value.trim().toLowerCase();
+      renderClusters();
+    });
+    document.getElementById("dagSearch").addEventListener("input", e => {
+      state.dagQuery = e.target.value.trim().toLowerCase();
+      renderDag();
+    });
+
+    const ds = DATA.dag_stats;
+    document.getElementById("dagStatsLine").textContent =
+      `${fmtNum(ds.connected_nodes)} categories linked · ${fmtNum(ds.reduced_edges)} parent → child links · up to ${ds.max_depth} levels deep`;
+  }
+
+  function renderClusters() {
+    const list = DATA.clusters[state.clusterThr] || [];
+    const q = state.clusterQuery;
+    const filtered = list.filter(c => {
+      if (state.clusterQaOnly && !c.split) return false;
+      if (!q) return true;
+      const txt = c.members.map(m => tags[m].searchKey).join(" ") + " " + Object.keys(c.ovf).join(" ");
+      return txt.toLowerCase().includes(q);
+    });
+    const splitCnt = list.filter(c => c.split).length;
+    document.getElementById("clusterSummaryLine").textContent =
+      `${filtered.length} shown (${list.length} multi-provider groups · ${splitCnt} where Overture splits them into multiple categories)`;
+
+    const el = document.getElementById("clusterList");
+    if (!filtered.length) {
+      el.innerHTML = `<div class="empty-state">None match that filter.</div>`;
+      return;
+    }
+    el.innerHTML = filtered.slice(0, 120).map(c => {
+      const ovfPills = Object.entries(c.ovf).map(([k, v]) =>
+        `<span class="stat-chip" style="${c.split ? "background:#fef3c7;border-color:#fcd34d;color:#92400e;" : ""}">${esc(k)} ×${v}</span>`
+      ).join("");
+      const memberBtns = c.members.map(m => {
+        const t = tags[m];
+        const s = PROV_STYLE[t.prov];
+        return `<button class="tag-chip-btn" data-id="${m}">
+          <span class="prov-dot" style="background:${s.color}"></span>
+          <b>${s.label.split(" ")[0]}:</b> ${esc(t.shortRaw)}
+        </button>`;
+      }).join("");
+      return `<div class="cluster-card ${c.split ? "split" : ""}">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span style="font-weight:700;font-size:12.5px;">${c.n_prov} providers</span>
+            <span class="mono" style="font-size:11px;color:var(--muted);">min ${Math.round(c.min_iou * 100)}% · avg ${Math.round(c.mean_iou * 100)}% overlap · ${fmtNum(c.sup)} places</span>
+          </div>
+          ${c.split ? `<span class="emp-badge" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;">Overture Split</span>` : `<span class="emp-badge" style="background:#ecfdf5;color:#065f46;border:1px solid #6ee7b7;">Matches Overture</span>`}
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;">${memberBtns}</div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--muted);">
+          <span>Overture categories:</span> ${ovfPills}
+        </div>
+      </div>`;
+    }).join("");
+    el.onclick = e => {
+      const b = e.target.closest("button[data-id]");
+      if (b) selectTag(Number(b.dataset.id), true);
+    };
+  }
+
+  function renderDag() {
+    const q = state.dagQuery;
+    const hubs = DATA.dag_subtrees.filter(h => {
+      if (!q) return true;
+      const txt = h.parent_label + " " + h.parent_tags.join(" ") + " " + h.sample_children.map(c => c.child_label).join(" ");
+      return txt.toLowerCase().includes(q);
+    });
+    const el = document.getElementById("dagList");
+    if (!hubs.length) {
+      el.innerHTML = `<div class="empty-state">No DAG hubs match that filter.</div>`;
+      return;
+    }
+    el.innerHTML = hubs.map(h => {
+      const pid = tagByFull.get(h.parent_label);
+      const pTags = h.parent_tags.map(full => {
+        const tid = tagByFull.get(full);
+        const prov = full.split(":", 1)[0];
+        const raw = full.slice(prov.length + 1);
+        const s = PROV_STYLE[prov] || { color: "#475569", label: prov };
+        return `<button class="tag-chip-btn" ${tid != null ? `data-id="${tid}"` : ""}>
+          <span class="prov-dot" style="background:${s.color}"></span>${esc(raw.includes(">") ? raw.split(">").pop().trim() : raw)}
+        </button>`;
+      }).join("");
+      const kids = h.sample_children.map(c => {
+        const cid = tagByFull.get(c.child_label);
+        const prov = c.child_label.split(":", 1)[0];
+        const raw = c.child_label.slice(prov.length + 1);
+        const s = PROV_STYLE[prov] || { color: "#475569", label: prov };
+        return `<div class="dag-kid" ${cid != null ? `data-id="${cid}"` : ""}>
+          <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+            <span class="prov-dot" style="background:${s.color}"></span>
+            <span style="font-weight:600;">${esc(raw.includes(">") ? raw.split(">").pop().trim() : raw)}</span>
+            <span style="color:var(--muted);font-size:11px;">(${s.label.split(" ")[0]})</span>
+          </span>
+          <span class="mono" style="font-size:11px;color:#059669;white-space:nowrap;">
+            P(par|ch) ${fmtPct(c.p_parent_given_child)} · rev ${fmtPct(c.p_child_given_parent)}
+          </span>
+        </div>`;
+      }).join("");
+      return `<div class="dag-node">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+          <span style="font-weight:700;font-size:12.5px;cursor:pointer;" ${pid != null ? `data-id="${pid}"` : ""}>⊃ ${esc(h.parent_label.split(":").slice(1).join(":"))}</span>
+          <span class="stat-chip">${h.n_direct_children} direct children</span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px;">${pTags}</div>
+        <div class="dag-kids">${kids}</div>
+      </div>`;
+    }).join("");
+    el.onclick = e => {
+      const target = e.target.closest("[data-id]");
+      if (target) selectTag(Number(target.dataset.id), true);
+    };
+  }
+
+  // =========================================================================
+  // VIEW 4: 2D BOX LANDSCAPE (t-SNE POINTS + LIVE 2D GUMBEL VENN FITTER)
+  // =========================================================================
+  const canvas = document.getElementById("landscapeCanvas");
+  const ctx = canvas.getContext("2d");
+  const mapTip = document.getElementById("mapTooltip");
+  let cam = { cx: 0, cy: 0, scale: 260 };
+  let dragging = false, dragStart = null, hoveredItem = null;
+  let activeVenn = null; // { title, seedId, mae, fitMs, boxes: [...] }
+  let pinnedVennTag = null;
+
+  const VENN_TOPICS = [
+    ["Dentist", "foursquare:Health and Medicine > Dentist"],
+    ["Fast Food", "alltheplaces:amenity=fast_food"],
+    ["Coffee Shop", "meta:coffee_shop"],
+    ["Liquor Store", "foursquare:Retail > Food and Beverage Retail > Liquor Store"],
+    ["Jewelry Store", "meta:jewelry_store"],
+    ["Gas Station", "foursquare:Travel and Transportation > Fuel Station"],
+    ["21-Tag Demo", "__demo2d__"],
+  ];
+
+  function exactCondProb32D(idA, idB) {
+    const offA = idA * D, offB = idB * D;
+    const invBeta = 1.0 / BETA, invTau = 1.0 / TAU, shift = 2.0 * EULER_GAMMA * BETA;
+    let lvi = 0;
+    for (let d = 0; d < D; d++) {
+      const imin = BETA * logAddExp(zMin[offA + d] * invBeta, zMin[offB + d] * invBeta);
+      const imax = -BETA * logAddExp(-zMax[offA + d] * invBeta, -zMax[offB + d] * invBeta);
+      lvi += LOG_TAU + logSoftplus((imax - imin - shift) * invTau);
+    }
+    return [Math.exp(Math.min(-1e-7, lvi - logVol[idB])), Math.exp(Math.min(-1e-7, lvi - logVol[idA]))];
+  }
+
+  // Fit real 2D Gumbel Boxes directly in JS for a seed tag's local neighborhood (~60ms)
+  function fitLocalVenn2D(seedId) {
+    const t0 = performance.now();
+    const qMin = zMin.subarray(seedId * D, (seedId + 1) * D);
+    const qMax = zMax.subarray(seedId * D, (seedId + 1) * D);
+    const { pOtherGivenQ, pQGivenOther, iou } = queryAllBoxes(qMin, qMax, logVol[seedId]);
+
+    const syns = [], parents = [], children = [], overlaps = [];
+    for (let i = 0; i < N; i++) {
+      if (i === seedId) continue;
+      const pO = pOtherGivenQ[i], pS = pQGivenOther[i], iv = iou[i];
+      if (pO < 0.12 && pS < 0.12 && iv < 0.18) continue;
+      const rec = { id: i, pO, pS, iou: iv };
+      if (iv >= 0.28 || (pO >= 0.45 && pS >= 0.45)) syns.push(rec);
+      else if (pO >= 0.45 && pO - pS >= 0.15) parents.push(rec);
+      else if (pS >= 0.45 && pS - pO >= 0.15) children.push(rec);
+      else if ((pO >= 0.18 && pS >= 0.10) || (pS >= 0.18 && pO >= 0.10)) overlaps.push(rec);
+    }
+    syns.sort((a, b) => (b.iou + 0.03 * Math.log10(tags[b.id].support + 10)) - (a.iou + 0.03 * Math.log10(tags[a.id].support + 10)));
+    parents.sort((a, b) => (b.pO + 0.05 * Math.log10(tags[b.id].support + 10)) - (a.pO + 0.05 * Math.log10(tags[a.id].support + 10)));
+    children.sort((a, b) => (b.pS + 0.25 * b.pO + 0.08 * Math.log10(tags[b.id].support + 10)) - (a.pS + 0.25 * a.pO + 0.08 * Math.log10(tags[a.id].support + 10)));
+    overlaps.sort((a, b) => (b.pO + b.pS + 0.06 * Math.log10(tags[b.id].support + 10)) - (a.pO + a.pS + 0.06 * Math.log10(tags[a.id].support + 10)));
+
+    // Pick diverse multi-provider neighborhood (up to 12 boxes)
+    const picked = [{ id: seedId, role: "Seed", pO: 1, pS: 1, iou: 1 }];
+    const seen = new Set([seedId]);
+    const takeDiverse = (arr, maxN, role) => {
+      const provCount = {};
+      for (const r of arr) {
+        if (picked.length >= 12 || maxN <= 0) break;
+        if (seen.has(r.id)) continue;
+        const p = tags[r.id].prov;
+        if ((provCount[p] || 0) >= 2 && arr.length > maxN) continue;
+        seen.add(r.id);
+        provCount[p] = (provCount[p] || 0) + 1;
+        picked.push({ ...r, role });
+        maxN--;
+      }
+      for (const r of arr) {
+        if (picked.length >= 12 || maxN <= 0) break;
+        if (seen.has(r.id)) continue;
+        seen.add(r.id);
+        picked.push({ ...r, role });
+        maxN--;
+      }
+    };
+    takeDiverse(syns, 4, "Synonym");
+    takeDiverse(parents, 3, "Parent");
+    takeDiverse(children, 5, "Child");
+    takeDiverse(overlaps, 3, "Overlap");
+    // Top up to 12 boxes from remaining strong neighbors if some buckets were empty
+    if (picked.length < 12) takeDiverse(syns, 12 - picked.length, "Synonym");
+    if (picked.length < 12) takeDiverse(children, 12 - picked.length, "Child");
+    if (picked.length < 12) takeDiverse(overlaps, 12 - picked.length, "Overlap");
+    if (picked.length < 12) takeDiverse(parents, 12 - picked.length, "Parent");
+
+    const fitRes = optimizeBoxes2D(picked);
+    return {
+      title: `${PROV_STYLE[tags[seedId].prov].label.split(" ")[0]}: ${tags[seedId].shortRaw}`,
+      seedId,
+      mae: fitRes.mae,
+      fitMs: fitRes.fitMs,
+      boxes: fitRes.boxes,
+    };
+  }
+
+  function optimizeBoxes2D(picked) {
+    const t0 = performance.now();
+    const K = picked.length;
+    if (K === 0) return { boxes: [], mae: 0, fitMs: 0 };
+    if (K === 1) {
+      const t = tags[picked[0].id];
+      const w = 1.2 + (volPct[picked[0].id] / 100) * 1.0;
+      return {
+        mae: 0,
+        fitMs: Math.round(performance.now() - t0),
+        boxes: [{
+          id: t.id, tag: t.full, provider: t.prov, raw_cat: t.raw,
+          role: picked[0].role, pO: picked[0].pO, pS: picked[0].pS, iou: picked[0].iou,
+          xmin: -w * 0.5, xmax: w * 0.5, ymin: -w * 0.35, ymax: w * 0.35,
+        }],
+      };
+    }
+
+    // Target K x K conditional probability matrix P(row | col) from 32D model + empirical
+    const T = new Float64Array(K * K);
+    for (let i = 0; i < K; i++) {
+      T[i * K + i] = 1.0;
+      for (let j = i + 1; j < K; j++) {
+        const idI = picked[i].id, idJ = picked[j].id;
+        const emp = empAdj[idI].get(idJ);
+        if (emp && emp[2] >= 25) {
+          T[i * K + j] = emp[0];
+          T[j * K + i] = emp[1];
+        } else {
+          const [pIJ, pJI] = exactCondProb32D(idI, idJ);
+          T[i * K + j] = pIJ;
+          T[j * K + i] = pJI;
+        }
+      }
+    }
+
+    // Optimize 2D Gumbel boxes (beta=0.03, tau=0.12) via Adam
+    const b2 = 0.03, tau2 = 0.12, invB2 = 1 / b2, invT2 = 1 / tau2, sh2 = 2 * EULER_GAMMA * b2;
+    const logT2 = Math.log(tau2);
+    const P = K * 4; // [cx, cy, rwx, rwy] per box
+    const params = new Float64Array(P);
+    const mArr = new Float64Array(P);
+    const vArr = new Float64Array(P);
+    const grad = new Float64Array(P);
+
+    // Deterministic init scaled by 32D breadth
+    for (let i = 0; i < K; i++) {
+      const ang = (i / Math.max(1, K)) * Math.PI * 2;
+      const rad = i === 0 ? 0 : 0.35;
+      params[i * 4 + 0] = Math.cos(ang) * rad;
+      params[i * 4 + 1] = Math.sin(ang) * rad;
+      const initW = 0.7 + (volPct[picked[i].id] / 100) * 1.6;
+      const rw = Math.log(Math.expm1(initW));
+      params[i * 4 + 2] = rw;
+      params[i * 4 + 3] = rw;
+    }
+
+    const sig = x => (x >= 0 ? 1 / (1 + Math.exp(-x)) : Math.exp(x) / (1 + Math.exp(x)));
+    const sp = x => (x > 25 ? x : (x < -25 ? Math.exp(x) : Math.log1p(Math.exp(x))));
+    const lspGrad = u => {
+      if (u < -15) return [u, 1.0];
+      if (u > 25) return [Math.log(u), 1.0 / u];
+      const s = Math.log1p(Math.exp(u));
+      return [Math.log(s), sig(u) / s];
+    };
+
+    const xmin = new Float64Array(K), xmax = new Float64Array(K);
+    const ymin = new Float64Array(K), ymax = new Float64Array(K);
+    const wx = new Float64Array(K), wy = new Float64Array(K);
+    const sigX = new Float64Array(K), sigY = new Float64Array(K);
+    const lv = new Float64Array(K), dLvHiX = new Float64Array(K), dLvHiY = new Float64Array(K);
+    const gMinX = new Float64Array(K), gMaxX = new Float64Array(K);
+    const gMinY = new Float64Array(K), gMaxY = new Float64Array(K);
+
+    const STEPS = 320, LR = 0.08, B1 = 0.9, B2 = 0.999, EPS = 1e-8;
+    const invPairs = 1.0 / Math.max(1, K * (K - 1));
+
+    for (let step = 1; step <= STEPS; step++) {
+      grad.fill(0);
+      gMinX.fill(0); gMaxX.fill(0); gMinY.fill(0); gMaxY.fill(0);
+
+      for (let i = 0; i < K; i++) {
+        const cx = params[i * 4], cy = params[i * 4 + 1];
+        const rwx = params[i * 4 + 2], rwy = params[i * 4 + 3];
+        const wxi = sp(rwx) + 0.06, wyi = sp(rwy) + 0.06;
+        wx[i] = wxi; wy[i] = wyi;
+        sigX[i] = sig(rwx); sigY[i] = sig(rwy);
+        xmin[i] = cx - 0.5 * wxi; xmax[i] = cx + 0.5 * wxi;
+        ymin[i] = cy - 0.5 * wyi; ymax[i] = cy + 0.5 * wyi;
+
+        const [lsx, dlsx] = lspGrad((wxi - sh2) * invT2);
+        const [lsy, dlsy] = lspGrad((wyi - sh2) * invT2);
+        lv[i] = 2 * logT2 + lsx + lsy;
+        dLvHiX[i] = dlsx * invT2;
+        dLvHiY[i] = dlsy * invT2;
+      }
+
+      for (let i = 0; i < K; i++) {
+        for (let j = i + 1; j < K; j++) {
+          const iminX = b2 * logAddExp(xmin[i] * invB2, xmin[j] * invB2);
+          const imaxX = -b2 * logAddExp(-xmax[i] * invB2, -xmax[j] * invB2);
+          const iminY = b2 * logAddExp(ymin[i] * invB2, ymin[j] * invB2);
+          const imaxY = -b2 * logAddExp(-ymax[i] * invB2, -ymax[j] * invB2);
+
+          const [lsx, dlsx] = lspGrad((imaxX - iminX - sh2) * invT2);
+          const [lsy, dlsy] = lspGrad((imaxY - iminY - sh2) * invT2);
+          const lvi = 2 * logT2 + lsx + lsy;
+
+          // P(i | j) = exp(lvi - lv[j]), P(j | i) = exp(lvi - lv[i])
+          const rawIJ = lvi - lv[j], rawJI = lvi - lv[i];
+          const lpIJ = Math.min(-1e-6, rawIJ), lpJI = Math.min(-1e-6, rawJI);
+          const pIJ = Math.exp(lpIJ), pJI = Math.exp(lpJI);
+          const tIJ = T[i * K + j], tJI = T[j * K + i];
+
+          const dLpIJ = rawIJ < -1e-6 ? ((pIJ - tIJ) / Math.max(1e-4, 1 - pIJ)) * invPairs : 0;
+          const dLpJI = rawJI < -1e-6 ? ((pJI - tJI) / Math.max(1e-4, 1 - pJI)) * invPairs : 0;
+          const dLvi = dLpIJ + dLpJI;
+
+          if (dLvi !== 0) {
+            const dlx = dLvi * dlsx * invT2;
+            const dly = dLvi * dlsy * invT2;
+            const sMinX = sig((xmin[i] - xmin[j]) * invB2);
+            const sMaxX = sig((xmax[j] - xmax[i]) * invB2);
+            const sMinY = sig((ymin[i] - ymin[j]) * invB2);
+            const sMaxY = sig((ymax[j] - ymax[i]) * invB2);
+
+            gMaxX[i] += dlx * sMaxX; gMaxX[j] += dlx * (1 - sMaxX);
+            gMinX[i] -= dlx * sMinX; gMinX[j] -= dlx * (1 - sMinX);
+            gMaxY[i] += dly * sMaxY; gMaxY[j] += dly * (1 - sMaxY);
+            gMinY[i] -= dly * sMinY; gMinY[j] -= dly * (1 - sMinY);
+          }
+          if (dLpIJ !== 0) {
+            gMaxX[j] -= dLpIJ * dLvHiX[j]; gMinX[j] += dLpIJ * dLvHiX[j];
+            gMaxY[j] -= dLpIJ * dLvHiY[j]; gMinY[j] += dLpIJ * dLvHiY[j];
+          }
+          if (dLpJI !== 0) {
+            gMaxX[i] -= dLpJI * dLvHiX[i]; gMinX[i] += dLpJI * dLvHiX[i];
+            gMaxY[i] -= dLpJI * dLvHiY[i]; gMinY[i] += dLpJI * dLvHiY[i];
+          }
+        }
+      }
+
+      const b1c = 1 - Math.pow(B1, step), b2c = 1 - Math.pow(B2, step);
+      const lrStep = LR * (step > 220 ? 0.35 : 1.0);
+      for (let i = 0; i < K; i++) {
+        // Gentle aspect-ratio prior keeps 2D rectangles legible instead of razor-thin lines
+        const logAsp = Math.log(wx[i] / wy[i]);
+        const dAsp = 0.004 * logAsp;
+        const dWx = 0.5 * (gMaxX[i] - gMinX[i]) + dAsp / wx[i];
+        const dWy = 0.5 * (gMaxY[i] - gMinY[i]) - dAsp / wy[i];
+
+        grad[i * 4 + 0] = gMinX[i] + gMaxX[i];
+        grad[i * 4 + 1] = gMinY[i] + gMaxY[i];
+        grad[i * 4 + 2] = dWx * sigX[i];
+        grad[i * 4 + 3] = dWy * sigY[i];
+      }
+      for (let p = 0; p < P; p++) {
+        const g = Math.max(-5, Math.min(5, grad[p]));
+        mArr[p] = B1 * mArr[p] + (1 - B1) * g;
+        vArr[p] = B2 * vArr[p] + (1 - B2) * g * g;
+        params[p] -= lrStep * (mArr[p] / b1c) / (Math.sqrt(vArr[p] / b2c) + EPS);
+      }
+    }
+
+    // Compute final 2D MAE and build box list
+    let maeSum = 0, maeN = 0;
+    const boxes = [];
+    for (let i = 0; i < K; i++) {
+      const cx = params[i * 4], cy = params[i * 4 + 1];
+      const wxi = sp(params[i * 4 + 2]) + 0.06, wyi = sp(params[i * 4 + 3]) + 0.06;
+      xmin[i] = cx - 0.5 * wxi; xmax[i] = cx + 0.5 * wxi;
+      ymin[i] = cy - 0.5 * wyi; ymax[i] = cy + 0.5 * wyi;
+      const [lsx] = lspGrad((wxi - sh2) * invT2);
+      const [lsy] = lspGrad((wyi - sh2) * invT2);
+      lv[i] = 2 * logT2 + lsx + lsy;
+
+      const t = tags[picked[i].id];
+      boxes.push({
+        id: t.id,
+        tag: t.full,
+        provider: t.prov,
+        raw_cat: t.raw,
+        role: picked[i].role,
+        pO: picked[i].pO,
+        pS: picked[i].pS,
+        iou: picked[i].iou,
+        xmin: xmin[i], xmax: xmax[i], ymin: ymin[i], ymax: ymax[i],
+      });
+    }
+    for (let i = 0; i < K; i++) {
+      for (let j = i + 1; j < K; j++) {
+        const iminX = b2 * logAddExp(xmin[i] * invB2, xmin[j] * invB2);
+        const imaxX = -b2 * logAddExp(-xmax[i] * invB2, -xmax[j] * invB2);
+        const iminY = b2 * logAddExp(ymin[i] * invB2, ymin[j] * invB2);
+        const imaxY = -b2 * logAddExp(-ymax[i] * invB2, -ymax[j] * invB2);
+        const [lsx] = lspGrad((imaxX - iminX - sh2) * invT2);
+        const [lsy] = lspGrad((imaxY - iminY - sh2) * invT2);
+        const lvi = 2 * logT2 + lsx + lsy;
+        const pIJ = Math.exp(Math.min(-1e-6, lvi - lv[j]));
+        const pJI = Math.exp(Math.min(-1e-6, lvi - lv[i]));
+        maeSum += Math.abs(pIJ - T[i * K + j]) + Math.abs(pJI - T[j * K + i]);
+        maeN += 2;
+      }
+    }
+    return {
+      mae: maeSum / Math.max(1, maeN),
+      fitMs: Math.round(performance.now() - t0),
+      boxes,
+    };
+  }
+
+  // Render Combine Tags' live 2D Venn diagram into #fusionCanvas
+  let fusionVennState = null;
+  const fusionCanvas = document.getElementById("fusionCanvas");
+  const fusionCtx = fusionCanvas.getContext("2d");
+
+  function getFusionTransform(w, h) {
+    if (!fusionVennState || !fusionVennState.boxes.length) return null;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const b of fusionVennState.boxes) {
+      if (b.xmin < x0) x0 = b.xmin;
+      if (b.xmax > x1) x1 = b.xmax;
+      if (b.ymin < y0) y0 = b.ymin;
+      if (b.ymax > y1) y1 = b.ymax;
+    }
+    const padX = 54, padY = 34;
+    const bw = Math.max(0.25, x1 - x0), bh = Math.max(0.25, y1 - y0);
+    const scale = Math.min((w - padX * 2) / bw, (h - padY * 2) / bh);
+    const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5;
+    return {
+      toSx: wx => w * 0.5 + (wx - cx) * scale,
+      toSy: wy => h * 0.5 - (wy - cy) * scale,
+      toWx: sx => cx + (sx - w * 0.5) / scale,
+      toWy: sy => cy - (sy - h * 0.5) / scale,
+      scale,
+    };
+  }
+
+  function drawFusionVenn() {
+    const rect = fusionCanvas.parentElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const dpr = window.devicePixelRatio || 1;
+    fusionCanvas.width = Math.round(rect.width * dpr);
+    fusionCanvas.height = Math.round(rect.height * dpr);
+    fusionCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = rect.width, h = rect.height;
+    fusionCtx.clearRect(0, 0, w, h);
+
+    // Subtle grid matching Tab 4
+    fusionCtx.strokeStyle = "#e2e8f0";
+    fusionCtx.lineWidth = 1;
+    for (let gx = 0; gx < w; gx += 36) {
+      fusionCtx.beginPath(); fusionCtx.moveTo(gx, 0); fusionCtx.lineTo(gx, h); fusionCtx.stroke();
+    }
+    for (let gy = 0; gy < h; gy += 36) {
+      fusionCtx.beginPath(); fusionCtx.moveTo(0, gy); fusionCtx.lineTo(w, gy); fusionCtx.stroke();
+    }
+
+    if (!fusionVennState || !fusionVennState.boxes.length) return;
+    const tr = getFusionTransform(w, h);
+    const boxes = [...fusionVennState.boxes].sort((a, b) =>
+      ((b.xmax - b.xmin) * (b.ymax - b.ymin)) - ((a.xmax - a.xmin) * (a.ymax - a.ymin))
+    );
+    const focusTag = fusionVennState.hoveredTag;
+
+    // Pass 1: draw boxes
+    const labelQueue = [];
+    for (const b of boxes) {
+      const st = PROV_STYLE[b.provider];
+      const x0 = tr.toSx(b.xmin), x1 = tr.toSx(b.xmax);
+      const y0 = tr.toSy(b.ymax), y1 = tr.toSy(b.ymin);
+      const isFocus = focusTag === b.tag;
+      const dimOther = focusTag && !isFocus;
+
+      fusionCtx.fillStyle = st.color;
+      fusionCtx.globalAlpha = isFocus ? 0.28 : (dimOther ? 0.06 : 0.14);
+      fusionCtx.fillRect(x0, y0, x1 - x0, y1 - y0);
+
+      fusionCtx.globalAlpha = isFocus ? 1.0 : (dimOther ? 0.35 : 0.92);
+      fusionCtx.strokeStyle = st.color;
+      fusionCtx.lineWidth = isFocus ? 2.8 : 1.8;
+      fusionCtx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+
+      labelQueue.push({ b, st, x0, y0, x1, y1, isFocus, dimOther });
+    }
+
+    // Highlight exact geometric 2D N-way intersection if >=2 boxes overlap
+    if (boxes.length >= 2 && fusionVennState.coherence >= 0.003) {
+      const ixMin = Math.max(...boxes.map(b => b.xmin));
+      const ixMax = Math.min(...boxes.map(b => b.xmax));
+      const iyMin = Math.max(...boxes.map(b => b.ymin));
+      const iyMax = Math.min(...boxes.map(b => b.ymax));
+      if (ixMax > ixMin && iyMax > iyMin) {
+        const sx0 = tr.toSx(ixMin), sx1 = tr.toSx(ixMax);
+        const sy0 = tr.toSy(iyMax), sy1 = tr.toSy(iyMin);
+        fusionCtx.globalAlpha = 0.85;
+        fusionCtx.strokeStyle = "#111827";
+        fusionCtx.lineWidth = 2;
+        fusionCtx.setLineDash([5, 3]);
+        fusionCtx.strokeRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+        fusionCtx.setLineDash([]);
+      }
+    }
+
+    // Pass 2: collision-free rectangular labels
+    labelQueue.sort((a, b) => (b.isFocus ? 1 : 0) - (a.isFocus ? 1 : 0));
+    const placed = [];
+    const overlapsPlaced = (lx, ly, lw, lh) =>
+      placed.some(p => lx < p.x + p.w + 3 && lx + lw + 3 > p.x && ly < p.y + p.h + 2 && ly + lh + 2 > p.y);
+
+    for (const item of labelQueue) {
+      const { b, st, x0, y0, x1, y1, isFocus, dimOther } = item;
+      const short = b.raw_cat.includes(">") ? b.raw_cat.split(">").pop().trim() : b.raw_cat;
+      const text = `${st.label.split(" ")[0]}: ${short}`;
+      fusionCtx.font = (isFocus ? "700 11px" : "600 10.5px") + " -apple-system, sans-serif";
+      const tw = fusionCtx.measureText(text).width + 10;
+      const th = 17;
+
+      const candidates = [
+        [x0 + 4, y0 + 4],
+        [x1 - tw - 4, y0 + 4],
+        [x0 + 4, y1 - th - 4],
+        [x1 - tw - 4, y1 - th - 4],
+        [x0 - tw - 6, (y0 + y1 - th) * 0.5],
+        [x1 + 6, (y0 + y1 - th) * 0.5],
+      ];
+      let lx = candidates[0][0], ly = candidates[0][1], found = false;
+      for (const [cx, cy] of candidates) {
+        const clx = Math.max(6, Math.min(w - tw - 6, cx));
+        const cly = Math.max(6, Math.min(h - th - 6, cy));
+        if (!overlapsPlaced(clx, cly, tw, th)) { lx = clx; ly = cly; found = true; break; }
+      }
+      if (!found) {
+        lx = Math.max(6, Math.min(w - tw - 6, x0 + 4));
+        ly = Math.max(6, Math.min(h - th - 6, y0 + 4));
+        for (let k = 0; k < 12 && overlapsPlaced(lx, ly, tw, th); k++) {
+          ly += th + 3;
+          if (ly > h - th - 6) { ly = 6; lx = Math.max(6, Math.min(w - tw - 6, lx + tw * 0.6)); }
+        }
+      }
+      placed.push({ x: lx, y: ly, w: tw, h: th });
+
+      fusionCtx.globalAlpha = dimOther ? 0.55 : 0.96;
+      fusionCtx.fillStyle = isFocus ? st.color : "#ffffff";
+      fusionCtx.strokeStyle = st.color;
+      fusionCtx.lineWidth = isFocus ? 1.5 : 1;
+      fusionCtx.fillRect(lx, ly, tw, th);
+      fusionCtx.strokeRect(lx, ly, tw, th);
+
+      fusionCtx.globalAlpha = 1;
+      fusionCtx.fillStyle = isFocus ? "#ffffff" : st.color;
+      fusionCtx.fillText(text, lx + 5, ly + 12);
+    }
+    fusionCtx.globalAlpha = 1;
+  }
+
+  fusionCanvas.addEventListener("mousemove", e => {
+    if (!fusionVennState || !fusionVennState.boxes.length) return;
+    const rect = fusionCanvas.getBoundingClientRect();
+    const tr = getFusionTransform(rect.width, rect.height);
+    if (!tr) return;
+    const wx = tr.toWx(e.clientX - rect.left);
+    const wy = tr.toWy(e.clientY - rect.top);
+    const hits = fusionVennState.boxes
+      .filter(b => wx >= b.xmin && wx <= b.xmax && wy >= b.ymin && wy <= b.ymax)
+      .sort((a, b) => ((a.xmax - a.xmin) * (a.ymax - a.ymin)) - ((b.xmax - b.xmin) * (b.ymax - b.ymin)));
+    const top = hits[0] || null;
+    const prev = fusionVennState.hoveredTag;
+    fusionVennState.hoveredTag = top ? top.tag : null;
+    if (prev !== fusionVennState.hoveredTag) drawFusionVenn();
+
+    if (top) {
+      const others = fusionVennState.boxes.filter(b => b.id !== top.id);
+      const lines = others.map(o => {
+        const [pOgivenTop, pTopGivenO] = exactCondProb32D(o.id, top.id);
+        const ost = PROV_STYLE[o.provider];
+        const oshort = o.raw_cat.includes(">") ? o.raw_cat.split(">").pop().trim() : o.raw_cat;
+        return `<span style="color:#94a3b8">${esc(ost.label.split(" ")[0])}: ${esc(oshort)}</span> — <b>${fmtPct(pOgivenTop)}</b> / rev <b>${fmtPct(pTopGivenO)}</b>`;
+      }).join("<br>");
+      const st = PROV_STYLE[top.provider];
+      showSvgTip(e, `<b>${esc(st.label)}: ${esc(top.raw_cat)}</b>${lines ? "<br>" + lines : ""}`);
+    } else {
+      hideSvgTip();
+    }
+  });
+  fusionCanvas.addEventListener("mouseleave", () => {
+    if (fusionVennState && fusionVennState.hoveredTag) {
+      fusionVennState.hoveredTag = null;
+      drawFusionVenn();
+    }
+    hideSvgTip();
+  });
+  window.addEventListener("resize", () => {
+    if (state.activeView === "fusion") drawFusionVenn();
+  });
+
+  function loadDemo2DVenn() {
+    return {
+      title: "21-Tag Multi-Domain Demo",
+      seedId: null,
+      mae: DATA.demo_2d.mae,
+      fitMs: 0,
+      boxes: DATA.demo_2d.boxes.map(b => ({
+        ...b,
+        id: tagByFull.get(b.tag) ?? null,
+        role: "Demo",
+      })),
+    };
+  }
+
+  function ensureActiveVenn() {
+    if (!activeVenn) activeVenn = fitLocalVenn2D(state.selectedId);
+  }
+
+  function openVenn2dForTag(seedId) {
+    state.mapMode = "venn2d";
+    pinnedVennTag = null;
+    activeVenn = seedId === "__demo2d__" ? loadDemo2DVenn() : fitLocalVenn2D(seedId);
+    if (state.activeView !== "landscape") switchView("landscape");
+    syncMapModeUI();
+    renderVennRoster();
+    resetCamera();
+  }
+
+  function syncMapModeUI() {
+    const isVenn = state.mapMode === "venn2d";
+    document.querySelectorAll("#mapModePills button").forEach(x => x.classList.toggle("active", x.dataset.mode === state.mapMode));
+    document.getElementById("vennSubbar").classList.toggle("active", isVenn);
+    document.getElementById("vennRoster").classList.toggle("active", isVenn);
+    document.getElementById("mapSearch").style.display = isVenn ? "none" : "";
+    document.getElementById("mapLegend").textContent = isVenn
+      ? "Drag to pan · Scroll to zoom · Real 2D boxes fitted to this topic's overlap rates · Hover the list or canvas to highlight stacked boxes"
+      : "Drag to pan · Scroll to zoom · 2D scatter of similar tags (dot size = how broad the tag is) · Click any dot to inspect";
+    if (isVenn) {
+      ensureActiveVenn();
+      renderVennRoster();
+    }
+    resizeCanvas();
+  }
+
+  function renderVennRoster() {
+    if (!activeVenn) return;
+    document.getElementById("vennFitStats").textContent =
+      `${activeVenn.boxes.length} boxes · avg fit error ${(activeVenn.mae * 100).toFixed(1)}%` + (activeVenn.fitMs ? ` · ${activeVenn.fitMs}ms` : "");
+    document.getElementById("vennRosterTitle").textContent = activeVenn.title;
+
+    // Highlight active topic preset pill if matching
+    document.querySelectorAll("#vennTopicPills button").forEach(btn => {
+      const k = btn.dataset.key;
+      const isAct = (k === "__demo2d__" && activeVenn.seedId === null) ||
+                    (k !== "__demo2d__" && activeVenn.seedId === tagByFull.get(k));
+      btn.classList.toggle("active", isAct);
+    });
+
+    const el = document.getElementById("vennRosterList");
+    el.innerHTML = activeVenn.boxes.map(b => {
+      const st = PROV_STYLE[b.provider];
+      const short = b.raw_cat.includes(">") ? b.raw_cat.split(">").pop().trim() : b.raw_cat;
+      const isAct = pinnedVennTag === b.tag || (hoveredItem && hoveredItem.tag === b.tag);
+      const roleMeta = b.role === "Seed"
+        ? "Selected topic"
+        : (b.role === "Demo" ? "Multi-topic demo" : `${b.role} · seed → tag ${fmtPct(b.pO)} · tag → seed ${fmtPct(b.pS)}`);
+      return `<div class="venn-roster-row ${isAct ? "active" : ""}" data-vtag="${esc(b.tag)}">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+          <span style="display:flex;align-items:center;gap:6px;min-width:0;">
+            <span class="prov-dot" style="background:${st.color}"></span>
+            <span class="tag-name" style="font-size:12px;">${esc(short)}</span>
+          </span>
+          <span style="font-size:10.5px;color:${st.color};font-weight:600;">${st.label.split(" ")[0]}</span>
+        </div>
+        <div style="font-size:10.5px;color:var(--muted);">${esc(roleMeta)}</div>
+        ${b.id != null ? `<div class="venn-roster-actions">
+          <button class="btn btn-sm" style="padding:2px 7px;font-size:10.5px;" data-recenter="${b.id}">Re-center Venn</button>
+          <button class="btn btn-sm" style="padding:2px 7px;font-size:10.5px;" data-inspect="${b.id}">Open Details</button>
+        </div>` : ""}
+      </div>`;
+    }).join("");
+
+    el.querySelectorAll(".venn-roster-row").forEach(row => {
+      const b = activeVenn.boxes.find(x => x.tag === row.dataset.vtag);
+      row.addEventListener("mouseenter", () => {
+        hoveredItem = b;
+        drawLandscape();
+      });
+      row.addEventListener("mouseleave", () => {
+        hoveredItem = null;
+        drawLandscape();
+      });
+      row.addEventListener("click", e => {
+        const rec = e.target.closest("button[data-recenter]");
+        if (rec) { openVenn2dForTag(Number(rec.dataset.recenter)); return; }
+        const ins = e.target.closest("button[data-inspect]");
+        if (ins) { selectTag(Number(ins.dataset.inspect), true); return; }
+        pinnedVennTag = pinnedVennTag === b.tag ? null : b.tag;
+        renderVennRoster();
+        drawLandscape();
+      });
+    });
+  }
+
+  function resetCamera() {
+    if (state.mapMode === "tsne") {
+      cam = { cx: 0, cy: 0, scale: Math.min(canvas.clientWidth, canvas.clientHeight) * 0.43 };
+    } else {
+      ensureActiveVenn();
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const b of activeVenn.boxes) {
+        if (!state.mapProvs.has(b.provider)) continue;
+        if (b.xmin < minX) minX = b.xmin;
+        if (b.xmax > maxX) maxX = b.xmax;
+        if (b.ymin < minY) minY = b.ymin;
+        if (b.ymax > maxY) maxY = b.ymax;
+      }
+      if (!isFinite(minX)) { minX = -2; maxX = 2; minY = -2; maxY = 2; }
+      const spanX = Math.max(0.5, maxX - minX);
+      const spanY = Math.max(0.5, maxY - minY);
+      const padW = Math.max(120, canvas.clientWidth - 80);
+      const padH = Math.max(120, canvas.clientHeight - 80);
+      cam = {
+        cx: 0.5 * (minX + maxX),
+        cy: 0.5 * (minY + maxY),
+        scale: Math.min(padW / spanX, padH / spanY) * 0.92,
+      };
+    }
+    drawLandscape();
+  }
+
+  function focusMapOnTag(id) {
+    cam.cx = x2d[id];
+    cam.cy = y2d[id];
+    cam.scale = Math.max(cam.scale, 1600);
+    drawLandscape();
+  }
+
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (!cam.initialized) { cam.initialized = true; resetCamera(); }
+  }
+
+  function worldToScreen(wx, wy) {
+    return [
+      canvas.clientWidth / 2 + (wx - cam.cx) * cam.scale,
+      canvas.clientHeight / 2 - (wy - cam.cy) * cam.scale,
+    ];
+  }
+  function screenToWorld(sx, sy) {
+    return [
+      cam.cx + (sx - canvas.clientWidth / 2) / cam.scale,
+      cam.cy - (sy - canvas.clientHeight / 2) / cam.scale,
+    ];
+  }
+
+  function drawLandscape() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle grid
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 1;
+    const step = state.mapMode === "tsne" ? 0.25 : 0.5;
+    const [wx0, wy1] = screenToWorld(0, 0);
+    const [wx1, wy0] = screenToWorld(w, h);
+    ctx.beginPath();
+    for (let gx = Math.floor(wx0 / step) * step; gx <= wx1; gx += step) {
+      const [sx] = worldToScreen(gx, 0);
+      ctx.moveTo(sx, 0); ctx.lineTo(sx, h);
+    }
+    for (let gy = Math.floor(wy0 / step) * step; gy <= wy1; gy += step) {
+      const [, sy] = worldToScreen(0, gy);
+      ctx.moveTo(0, sy); ctx.lineTo(w, sy);
+    }
+    ctx.stroke();
+
+    const q = state.mapSearch.trim().toLowerCase();
+
+    if (state.mapMode === "venn2d") {
+      ensureActiveVenn();
+      const focusTag = (hoveredItem && hoveredItem.tag) || pinnedVennTag;
+      const boxes = [...activeVenn.boxes].sort((a, b) =>
+        (b.xmax - b.xmin) * (b.ymax - b.ymin) - (a.xmax - a.xmin) * (a.ymax - a.ymin)
+      );
+      const labelQueue = [];
+      for (const b of boxes) {
+        if (!state.mapProvs.has(b.provider)) continue;
+        const st = PROV_STYLE[b.provider];
+        const [x0, y1] = worldToScreen(b.xmin, b.ymin);
+        const [x1, y0] = worldToScreen(b.xmax, b.ymax);
+        const isFocus = focusTag === b.tag;
+        const dimOther = focusTag && !isFocus;
+
+        ctx.fillStyle = st.color;
+        ctx.globalAlpha = isFocus ? 0.28 : (dimOther ? 0.05 : 0.13);
+        ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+
+        ctx.globalAlpha = isFocus ? 1.0 : (dimOther ? 0.30 : 0.90);
+        ctx.strokeStyle = st.color;
+        ctx.lineWidth = isFocus ? 3.2 : (b.role === "Seed" ? 2.4 : 1.6);
+        if (b.role === "Seed") ctx.setLineDash([6, 3]);
+        ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+        ctx.setLineDash([]);
+
+        if (isFocus || !focusTag || b.role === "Seed") {
+          labelQueue.push({ b, st, x0, y0, x1, y1, isFocus, dimOther });
+        }
+      }
+
+      // Pass 2: collision-free pill labels so stacked boxes stay legible
+      labelQueue.sort((a, b) => (b.isFocus ? 2 : (b.b.role === "Seed" ? 1 : 0)) - (a.isFocus ? 2 : (a.b.role === "Seed" ? 1 : 0)));
+      const placed = [];
+      const overlapsPlaced = (lx, ly, lw, lh) =>
+        placed.some(p => lx < p.x + p.w + 3 && lx + lw + 3 > p.x && ly < p.y + p.h + 2 && ly + lh + 2 > p.y);
+
+      for (const item of labelQueue) {
+        const { b, st, x0, y0, x1, y1, isFocus, dimOther } = item;
+        const short = b.raw_cat.includes(">") ? b.raw_cat.split(">").pop().trim() : b.raw_cat;
+        const text = `${b.role === "Seed" ? "[Seed] " : ""}${st.label.split(" ")[0]}: ${short}`;
+        ctx.font = (isFocus || b.role === "Seed" ? "700 11px" : "600 10.5px") + " -apple-system, sans-serif";
+        const tw = ctx.measureText(text).width + 10;
+        const th = 17;
+
+        const candidates = [
+          [x0 + 4, y0 + 4],
+          [x1 - tw - 4, y0 + 4],
+          [x0 + 4, y1 - th - 4],
+          [x1 - tw - 4, y1 - th - 4],
+          [x0 - tw - 6, (y0 + y1 - th) * 0.5],
+          [x1 + 6, (y0 + y1 - th) * 0.5],
+        ];
+        let lx = candidates[0][0], ly = candidates[0][1], found = false;
+        for (const [cx, cy] of candidates) {
+          const clx = Math.max(6, Math.min(w - tw - 6, cx));
+          const cly = Math.max(6, Math.min(h - th - 36, cy));
+          if (!overlapsPlaced(clx, cly, tw, th)) { lx = clx; ly = cly; found = true; break; }
+        }
+        if (!found) {
+          // Step downward along the box edge until clear
+          lx = Math.max(6, Math.min(w - tw - 6, x0 + 4));
+          ly = Math.max(6, Math.min(h - th - 36, y0 + 4));
+          for (let k = 0; k < 14 && overlapsPlaced(lx, ly, tw, th); k++) {
+            ly += th + 3;
+            if (ly > h - th - 38) { ly = 8; lx = Math.max(6, Math.min(w - tw - 6, lx + tw * 0.6)); }
+          }
+        }
+        placed.push({ x: lx, y: ly, w: tw, h: th });
+
+        // Draw subtle leader tick if label shifted outside a small box
+        const cxBox = (x0 + x1) * 0.5, cyBox = (y0 + y1) * 0.5;
+        if (lx + tw < x0 - 2 || lx > x1 + 2 || ly + th < y0 - 2 || ly > y1 + 2) {
+          ctx.globalAlpha = dimOther ? 0.25 : 0.65;
+          ctx.strokeStyle = st.color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(cxBox, cyBox);
+          ctx.lineTo(Math.max(lx, Math.min(lx + tw, cxBox)), Math.max(ly, Math.min(ly + th, cyBox)));
+          ctx.stroke();
+        }
+
+        ctx.globalAlpha = dimOther ? 0.55 : 0.96;
+        ctx.fillStyle = isFocus ? st.color : "#ffffff";
+        ctx.strokeStyle = st.color;
+        ctx.lineWidth = isFocus ? 1.5 : 1;
+        ctx.fillRect(lx, ly, tw, th);
+        ctx.strokeRect(lx, ly, tw, th);
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = isFocus ? "#ffffff" : st.color;
+        ctx.fillText(text, lx + 5, ly + 12);
+      }
+      ctx.globalAlpha = 1;
+      return;
+    }
+
+    // Mode: All 6,376 raw tags as t-SNE points of 32D box centers (no fake boxes)
+    const showLabels = cam.scale > 750;
+    const baseRadius = Math.max(1.8, Math.min(6.0, cam.scale * 0.0045));
+
+    for (let i = 0; i < N; i++) {
+      const t = tags[i];
+      if (!state.mapProvs.has(t.prov)) continue;
+      const [sx, sy] = worldToScreen(x2d[i], y2d[i]);
+      if (sx < -24 || sx > w + 24 || sy < -24 || sy > h + 24) continue;
+
+      const match = !q || t.searchKey.includes(q);
+      const isFocus = i === state.selectedId || (hoveredItem && hoveredItem.id === i);
+      const r = baseRadius * (0.7 + (volPct[i] / 100) * 0.9) + (isFocus ? 2.2 : 0);
+      const st = PROV_STYLE[t.prov];
+
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fillStyle = st.color;
+      ctx.globalAlpha = q ? (match ? 0.9 : 0.07) : (isFocus ? 1.0 : 0.72);
+      ctx.fill();
+
+      if (isFocus) {
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = 1.0;
+        ctx.stroke();
+      }
+
+      if ((showLabels && match && t.support > 1200) || (q && match) || isFocus) {
+        ctx.globalAlpha = 0.95;
+        ctx.font = (isFocus ? "700 11.5px" : "500 10px") + " -apple-system, sans-serif";
+        ctx.fillStyle = "#0f172a";
+        ctx.fillText(t.shortRaw.slice(0, 26), sx + r + 4, sy + 3.5);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function hitTestVennStack(sx, sy) {
+    ensureActiveVenn();
+    const [wx, wy] = screenToWorld(sx, sy);
+    const hits = [];
+    for (const b of activeVenn.boxes) {
+      if (!state.mapProvs.has(b.provider)) continue;
+      if (wx >= b.xmin && wx <= b.xmax && wy >= b.ymin && wy <= b.ymax) {
+        hits.push({ b, area: (b.xmax - b.xmin) * (b.ymax - b.ymin) });
+      }
+    }
+    hits.sort((a, b) => a.area - b.area);
+    return hits.map(x => x.b);
+  }
+
+  function hitTestLandscape(sx, sy) {
+    if (state.mapMode === "venn2d") {
+      const stack = hitTestVennStack(sx, sy);
+      return stack.length ? stack[0] : null;
+    }
+    let best = null, bestDist = 18;
+    for (let i = 0; i < N; i++) {
+      if (!state.mapProvs.has(tags[i].prov)) continue;
+      const [px, py] = worldToScreen(x2d[i], y2d[i]);
+      const d = Math.hypot(px - sx, py - sy);
+      if (d < bestDist) { bestDist = d; best = tags[i]; }
+    }
+    return best;
+  }
+
+  function buildMapControls() {
+    document.getElementById("mapModePills").onclick = e => {
+      const b = e.target.closest("button[data-mode]");
+      if (!b) return;
+      state.mapMode = b.dataset.mode;
+      hoveredItem = null;
+      mapTip.style.display = "none";
+      syncMapModeUI();
+      resetCamera();
+    };
+
+    // Venn topic quick pills
+    const tp = document.getElementById("vennTopicPills");
+    tp.innerHTML = VENN_TOPICS
+      .filter(([, key]) => key === "__demo2d__" || tagByFull.has(key))
+      .map(([lbl, key]) => `<button class="pill" data-key="${esc(key)}">${lbl}</button>`)
+      .join("");
+    tp.onclick = e => {
+      const b = e.target.closest("button[data-key]");
+      if (!b) return;
+      const k = b.dataset.key;
+      openVenn2dForTag(k === "__demo2d__" ? "__demo2d__" : tagByFull.get(k));
+    };
+
+    // Venn seed search autocomplete
+    const vInp = document.getElementById("vennSeedSearch");
+    const vSug = document.getElementById("vennSeedSuggest");
+    vInp.addEventListener("input", () => {
+      const q = vInp.value.trim().toLowerCase();
+      if (!q) { vSug.style.display = "none"; return; }
+      const hits = [];
+      for (let i = 0; i < N; i++) if (tags[i].searchKey.includes(q)) hits.push(tags[i]);
+      hits.sort((a, b) => b.support - a.support);
+      const top = hits.slice(0, 18);
+      if (!top.length) { vSug.style.display = "none"; return; }
+      vSug.style.display = "block";
+      vSug.innerHTML = top.map(t => `
+        <div class="tag-row" data-id="${t.id}" style="padding:6px 10px;border-bottom:1px solid #f1f5f9;">
+          <div class="tag-row-top">
+            <span class="tag-name" style="font-size:12px;">${esc(t.raw)}</span>
+            ${provBadge(t.prov, true)}
+          </div>
+        </div>
+      `).join("");
+    });
+    vSug.onclick = e => {
+      const r = e.target.closest(".tag-row[data-id]");
+      if (!r) return;
+      vInp.value = "";
+      vSug.style.display = "none";
+      openVenn2dForTag(Number(r.dataset.id));
+    };
+    document.addEventListener("click", e => {
+      if (!e.target.closest("#vennSeedSearch") && !e.target.closest("#vennSeedSuggest")) vSug.style.display = "none";
+    });
+
+    const mp = document.getElementById("mapProvPills");
+    const renderMP = () => {
+      mp.innerHTML = PROVIDERS.map(p => {
+        const s = PROV_STYLE[p];
+        const on = state.mapProvs.has(p);
+        return `<button class="pill" data-p="${p}" style="${on ? `background:${s.bg};border-color:${s.color};color:${s.color};` : "opacity:0.45;"}">
+          <span class="prov-dot" style="background:${s.color}"></span>${s.label.split(" ")[0]}
+        </button>`;
+      }).join("");
+    };
+    renderMP();
+    mp.onclick = e => {
+      const b = e.target.closest("button[data-p]");
+      if (!b) return;
+      const p = b.dataset.p;
+      if (state.mapProvs.has(p) && state.mapProvs.size > 1) state.mapProvs.delete(p);
+      else state.mapProvs.add(p);
+      renderMP();
+      drawLandscape();
+    };
+
+    document.getElementById("mapSearch").addEventListener("input", e => {
+      state.mapSearch = e.target.value;
+      drawLandscape();
+    });
+    document.getElementById("mapResetBtn").onclick = resetCamera;
+
+    canvas.addEventListener("mousedown", e => {
+      dragging = true;
+      dragStart = { x: e.clientX, y: e.clientY, cx: cam.cx, cy: cam.cy, moved: false };
+    });
+    window.addEventListener("mousemove", e => {
+      if (dragging && dragStart) {
+        const dx = e.clientX - dragStart.x, dy = e.clientY - dragStart.y;
+        if (Math.hypot(dx, dy) > 4) dragStart.moved = true;
+        cam.cx = dragStart.cx - dx / cam.scale;
+        cam.cy = dragStart.cy + dy / cam.scale;
+        drawLandscape();
+        return;
+      }
+      if (state.activeView !== "landscape") return;
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+      if (sx < 0 || sy < 0 || sx > rect.width || sy > rect.height) {
+        mapTip.style.display = "none";
+        return;
+      }
+      if (state.mapMode === "venn2d") {
+        const stack = hitTestVennStack(sx, sy);
+        const hit = stack.length ? stack[0] : null;
+        if (hit !== hoveredItem) { hoveredItem = hit; drawLandscape(); }
+        if (stack.length) {
+          mapTip.style.display = "block";
+          mapTip.style.left = Math.min(rect.width - 310, sx + 14) + "px";
+          mapTip.style.top = Math.min(rect.height - 120, sy + 14) + "px";
+          const rows = stack.slice(0, 6).map((b, idx) => {
+            const st = PROV_STYLE[b.provider];
+            const short = b.raw_cat.includes(">") ? b.raw_cat.split(">").pop().trim() : b.raw_cat;
+            return `<div style="${idx === 0 ? "font-weight:700;" : "color:#cbd5e1;"}">
+              <span style="color:${st.color}">●</span> ${esc(st.label.split(" ")[0])}: ${esc(short)}
+            </div>`;
+          }).join("");
+          mapTip.innerHTML = `<div style="font-size:10.5px;color:#94a3b8;margin-bottom:3px;">${stack.length} overlapping box${stack.length > 1 ? "es" : ""} here:</div>${rows}
+            <div style="color:#93c5fd;margin-top:4px;font-size:10.5px;">Click to re-center on top box · Use right roster to pick any stacked box</div>`;
+        } else {
+          mapTip.style.display = "none";
+        }
+        return;
+      }
+
+      const hit = hitTestLandscape(sx, sy);
+      if (hit !== hoveredItem) { hoveredItem = hit; drawLandscape(); }
+      if (hit) {
+        mapTip.style.display = "block";
+        mapTip.style.left = Math.min(rect.width - 300, sx + 14) + "px";
+        mapTip.style.top = Math.min(rect.height - 90, sy + 14) + "px";
+        mapTip.innerHTML = `<b>${esc(PROV_STYLE[hit.prov].label)}</b>: ${esc(hit.raw)}<br>
+          <span style="color:#94a3b8">${fmtNum(hit.support)} places · broader than ${volPct[hit.id].toFixed(0)}% of tags${hit.ovf ? " · Overture: " + esc(hit.ovf) : ""}</span><br>
+          <span style="color:#93c5fd">Click to inspect neighborhood</span>`;
+      } else {
+        mapTip.style.display = "none";
+      }
+    });
+    window.addEventListener("mouseup", () => {
+      if (dragging && dragStart && !dragStart.moved && hoveredItem) {
+        if (state.mapMode === "venn2d") {
+          const targetId = hoveredItem.id ?? tagByFull.get(hoveredItem.tag);
+          if (targetId != null) {
+            mapTip.style.display = "none";
+            openVenn2dForTag(targetId);
+          }
+        } else {
+          mapTip.style.display = "none";
+          selectTag(hoveredItem.id, true);
+        }
+      }
+      dragging = false;
+      dragStart = null;
+    });
+    canvas.addEventListener("wheel", e => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left, sy = e.clientY - rect.top;
+      const [wxBefore, wyBefore] = screenToWorld(sx, sy);
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      cam.scale = Math.max(40, Math.min(25000, cam.scale * factor));
+      const [wxAfter, wyAfter] = screenToWorld(sx, sy);
+      cam.cx += (wxBefore - wxAfter);
+      cam.cy += (wyBefore - wyAfter);
+      drawLandscape();
+    }, { passive: false });
+    window.addEventListener("resize", () => {
+      if (state.activeView === "landscape") { resizeCanvas(); drawLandscape(); }
+    });
+  }
+
+  // Initialize everything
+  buildInspectorControls();
+  buildFusionControls();
+  buildClusterControls();
+  buildMapControls();
+  renderSidebarList();
+  renderInspector();
+})();
+</script>
+</body>
+</html>
