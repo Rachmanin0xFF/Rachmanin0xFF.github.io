@@ -408,7 +408,7 @@
             <h2>What is this?</h2>
             <p>POI categorization is a complex subject. Clear taxonomies are always at odds with edge cases, and data providers often disagree on lexically ambiguous names: e.g. is a coffee shop a café? OpenStreetMap says yes, but Foursquare might disagree.</p>
             <p>This is my attempt to use <a href="https://arxiv.org/abs/2010.04831" target="_blank" rel="noopener noreferrer">box embeddings</a> to effectively represent this ambiguity. Box embeddings are an embedding technique that turns categories into high-dimensional Venn diagrams: general categories like "Bar" become large boxes that contain smaller boxes like "Dive Bar" in the space, but may only partially overlap with a category like "Pub".</p>
-            <p>The space that these boxes inhabit reflects real-world relationships, and it's pretty fun to explore. It also allows us to seamlessly <em>translate between taxonomies</em>: in box space, questions like "what's the Meta category that best represents these records from other providers?" become trivial to answer. The caveat is that you need a good matcher for all this, but the upside is that basic phone-number matching gets you 99% of the way to a solid embedding (I checked).</p>
+            <p>The space that these boxes inhabit reflects real-world relationships, and it's pretty fun to explore. It also allows us to seamlessly <em>translate between taxonomies</em>: in box space, questions like "what's the Meta category that best represents these records from other providers?" become trivial to answer. The caveat is that you need a matcher for all this, but the upside is that basic phone-number matching gets you 99% of the way to a solid embedding (I checked).</p>
             <p>Take a look around! I think box embeddings are really cool and probably worth thinking about as we try to answer similarly fuzzy &amp; relational questions at Overture.</p>
             <p>P.S. -- beware, I did most of this with Copilot :-)</p>
             <div class="about-providers" id="aboutProviders"></div>
@@ -2580,6 +2580,14 @@
   buildFusionControls();
   buildClusterControls();
   buildMapControls();
+  if (location.hash.startsWith("#tag=")) {
+    const rawParam = decodeURIComponent(location.hash.slice(5));
+    const deepId = tagByFull.has(rawParam) ? tagByFull.get(rawParam) : Number(rawParam);
+    if (Number.isInteger(deepId) && deepId >= 0 && deepId < N) {
+      state.selectedId = deepId;
+      switchView("inspector");
+    }
+  }
   renderSidebarList();
   renderInspector();
 })();
