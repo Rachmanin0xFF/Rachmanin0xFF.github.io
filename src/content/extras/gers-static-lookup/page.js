@@ -548,6 +548,44 @@ document.addEventListener('click', ev => {
   navigator.clipboard.writeText(btn.dataset.copy).then(() => flash(btn, 'Copied'), () => flash(btn, 'Copy failed'))
 })
 
+function wirePlaceTabs(r) {
+  const tabs = [...main.querySelectorAll('.page-tab')]
+  const overviewEl = document.getElementById('tab-overview')
+  const categoriesEl = document.getElementById('tab-categories')
+  let loaded = false
+
+  function activate(tabName) {
+    const showCats = tabName === 'categories'
+    for (const btn of tabs) {
+      const on = btn.dataset.tab === tabName
+      btn.classList.toggle('active', on)
+      btn.setAttribute('aria-selected', String(on))
+    }
+    overviewEl.hidden = showCats
+    categoriesEl.hidden = !showCats
+    if (showCats && !loaded) {
+      loaded = true
+      import('./category-boxes.js')
+        .then(mod => mod.renderCategoryTab(categoriesEl, r))
+        .catch(err => {
+          loaded = false
+          console.error(err)
+          categoriesEl.innerHTML = `<section class="card"><h2>Provider categories</h2>`
+            + `<p class="error">Couldn't load the category tab: ${esc(err.message ?? err)}</p></section>`
+        })
+    }
+  }
+
+  for (const btn of tabs) {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab
+      activate(target)
+      history.replaceState(null, '', target === 'categories' ? `${location.search}#categories` : location.search)
+    })
+  }
+  if (location.hash === '#categories') activate('categories')
+}
+
 async function show(raw) {
   document.getElementById('home-hero').hidden = true
   document.getElementById('header-lookup').hidden = false
@@ -572,8 +610,21 @@ async function show(raw) {
   const name = r.record?.properties.names?.primary ?? `Unnamed ${(TYPE_LABEL[r.where?.type] ?? 'feature').toLowerCase()}`
   document.title = `${name} · GERS ID ${id}`
   rememberLookup({ id, name, label: TYPE_LABEL[r.where?.type] ?? 'Feature', removed: r.status === 'removed' })
-  main.innerHTML = sectionHero(r) + sectionIdAndMap(r) + sectionAttributes(r) + sectionSources(r)
+  const isPlace = r.where?.type === 'place' && !!r.record
+  const overviewHtml = sectionIdAndMap(r) + sectionAttributes(r) + sectionSources(r)
     + sectionHistoryShell(r) + sectionDevelopers(r)
+  if (isPlace) {
+    main.innerHTML = sectionHero(r)
+      + `<nav class="page-tabs" role="tablist" aria-label="Feature views">`
+      + `<button type="button" class="page-tab active" role="tab" aria-selected="true" data-tab="overview">Overview</button>`
+      + `<button type="button" class="page-tab" role="tab" aria-selected="false" data-tab="categories">Provider categories</button>`
+      + `</nav>`
+      + `<div id="tab-overview" role="tabpanel">${overviewHtml}</div>`
+      + `<div id="tab-categories" role="tabpanel" hidden></div>`
+    wirePlaceTabs(r)
+  } else {
+    main.innerHTML = sectionHero(r) + overviewHtml
+  }
   setJsonLink(r, null)
   setStats(started)
   setQrDownloads(id)
