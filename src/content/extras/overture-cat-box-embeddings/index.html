@@ -583,6 +583,10 @@
                   <button class="pill active" data-shape="blobs">Fourier Blobs</button>
                   <button class="pill" data-shape="boxes">Boxes</button>
                 </div>
+                <div class="pill-row" id="fusionSourcePills">
+                  <button class="pill active" data-source="model" title="Fit 2D shapes to the 32D Gumbel box model's overlap rates">32D Model</button>
+                  <button class="pill" data-source="empirical" title="Fit 2D shapes to raw matched-places rates when ≥25 matches exist (32D fallback otherwise)">Empirical</button>
+                </div>
                 <span class="stat-chip" id="fusionVennStats"></span>
               </div>
             </div>
@@ -664,6 +668,10 @@
             <div class="pill-row" id="vennShapePills">
               <button class="pill active" data-shape="blobs">Fourier Blobs</button>
               <button class="pill" data-shape="boxes">Boxes</button>
+            </div>
+            <div class="pill-row" id="vennSourcePills">
+              <button class="pill active" data-source="model" title="Fit 2D shapes to the 32D Gumbel box model's overlap rates">32D Model</button>
+              <button class="pill" data-source="empirical" title="Fit 2D shapes to raw matched-places rates when ≥25 matches exist (32D fallback otherwise)">Empirical</button>
             </div>
             <span class="stat-chip" id="vennFitStats"></span>
           </div>
@@ -929,6 +937,7 @@
     dagQuery: "",
     mapMode: "tsne",
     vennShape: "blobs",
+    vennSource: "model",
     mapProvs: new Set(PROVIDERS),
     mapSearch: "",
   };
@@ -1299,6 +1308,17 @@
     const minInputVol = Math.min(...state.fusionIds.map(id => logVol[id]));
     const coherence = Math.exp(Math.min(0, inter.logVol - minInputVol));
 
+    let empLineHtml = "";
+    if (state.fusionIds.length === 2) {
+      const empPair = empAdj[state.fusionIds[0]].get(state.fusionIds[1]);
+      if (empPair) {
+        const empShare = Math.max(empPair[0], empPair[1]);
+        empLineHtml = `<div class="mono" style="font-size:10.5px;margin-top:2px;opacity:0.85;">${empShare < 0.001 ? "<0.1%" : fmtPct(empShare)} empirical (${empPair[2].toLocaleString()} matches)</div>`;
+      } else {
+        empLineHtml = `<div style="font-size:10.5px;margin-top:2px;opacity:0.75;">no direct empirical matches</div>`;
+      }
+    }
+
     let cohClass = "coh-good", cohLabel = "Strong Agreement", cohDesc = "These tags agree cleanly and narrow the place down to a specific type.";
     if (coherence < 0.003) {
       cohClass = "coh-bad"; cohLabel = "Tags Conflict";
@@ -1316,7 +1336,8 @@
         </div>
         <div style="text-align:right;">
           <div class="mono" style="font-size:17px;font-weight:800;">${coherence < 0.001 ? "<0.1%" : fmtPct(coherence)}</div>
-          <div style="font-size:10.5px;">overlap share</div>
+          <div style="font-size:10.5px;">32D model overlap</div>
+          ${empLineHtml}
         </div>
       </div>
     `;
@@ -1723,7 +1744,8 @@
       };
     }
 
-    // Target K x K conditional probability matrix P(row | col) from 32D model + empirical
+    // Target K x K conditional probability matrix P(row | col) from 32D model or empirical+32D
+    const useEmp = state.vennSource === "empirical";
     const T = new Float64Array(K * K);
     const disjointPair = new Uint8Array(K * K);
     for (let i = 0; i < K; i++) {
@@ -1732,7 +1754,7 @@
         const idI = picked[i].id, idJ = picked[j].id;
         const emp = empAdj[idI].get(idJ);
         let tIJ, tJI, hasEmp = false;
-        if (emp && emp[2] >= 25) {
+        if (useEmp && emp && emp[2] >= 25) {
           tIJ = Math.max(0, Math.min(0.999, emp[0]));
           tJI = Math.max(0, Math.min(0.999, emp[1]));
           hasEmp = true;
@@ -1743,9 +1765,9 @@
         }
         T[i * K + j] = tIJ;
         T[j * K + i] = tJI;
-        // Disjoint if both directions are near zero, OR if it's pure 32D Gumbel softplus tail leakage
-        // from a giant box (zero empirical co-occurrence, <0.25% of the large box, <4.8% of the small box)
-        const empZero = emp && emp[0] === 0 && emp[1] === 0;
+        // Disjoint if both directions are near zero, or pure 32D Gumbel softplus tail leakage
+        // from a giant box (<0.25% of the large box, <4.8% of the small box)
+        const empZero = emp && emp[0] === 0 && emp[1] === 0 && (useEmp || Math.max(tIJ, tJI) <= 0.05);
         const gumbelTail = !hasEmp && Math.max(tIJ, tJI) <= 0.048 && Math.min(tIJ, tJI) <= 0.0025;
         if ((tIJ <= 0.015 && tJI <= 0.015) || empZero || gumbelTail) {
           disjointPair[i * K + j] = 1;
@@ -2175,14 +2197,15 @@
       };
     }
 
-    // Target K x K conditional probability matrix P(row | col) from 32D model + empirical
+    // Target K x K conditional probability matrix P(row | col) from 32D model or empirical+32D
+    const useEmp = state.vennSource === "empirical";
     const T = new Float64Array(K * K);
     for (let i = 0; i < K; i++) {
       T[i * K + i] = 1.0;
       for (let j = i + 1; j < K; j++) {
         const idI = picked[i].id, idJ = picked[j].id;
         const emp = empAdj[idI].get(idJ);
-        if (emp && emp[2] >= 25) {
+        if (useEmp && emp && emp[2] >= 25) {
           T[i * K + j] = emp[0];
           T[j * K + i] = emp[1];
         } else {
@@ -2572,9 +2595,13 @@
       const others = fusionVennState.boxes.filter(b => b.id !== top.id);
       const lines = others.map(o => {
         const [pOgivenTop, pTopGivenO] = exactCondProb32D(o.id, top.id);
+        const emp = empAdj[o.id].get(top.id);
         const ost = PROV_STYLE[o.provider];
         const oshort = o.raw_cat.includes(">") ? o.raw_cat.split(">").pop().trim() : o.raw_cat;
-        return `<span style="color:#94a3b8">${esc(ost.label.split(" ")[0])}: ${esc(oshort)}</span> — <b>${fmtPct(pOgivenTop)}</b> / rev <b>${fmtPct(pTopGivenO)}</b>`;
+        const empTxt = emp
+          ? ` · <span style="color:#94a3b8">emp</span> <b>${fmtPct(emp[0])}</b> / <b>${fmtPct(emp[1])}</b> (${emp[2].toLocaleString()})`
+          : "";
+        return `<span style="color:#94a3b8">${esc(ost.label.split(" ")[0])}: ${esc(oshort)}</span> — 32D <b>${fmtPct(pOgivenTop)}</b> / <b>${fmtPct(pTopGivenO)}</b>${empTxt}`;
       }).join("<br>");
       const st = PROV_STYLE[top.provider];
       showSvgTip(e, `<b>${esc(st.label)}: ${esc(top.raw_cat)}</b>${lines ? "<br>" + lines : ""}`);
@@ -2593,52 +2620,45 @@
     if (state.activeView === "fusion") drawFusionVenn();
   });
 
-  const demoVennCache = { blobs: null, boxes: null };
+  const demoVennCache = {};
 
   function loadDemo2DVenn() {
-    if (state.vennShape === "blobs") {
-      if (!demoVennCache.blobs) {
+    const key = `${state.vennShape}_${state.vennSource}`;
+    if (!demoVennCache[key]) {
+      if (state.vennShape === "boxes" && state.vennSource === "empirical") {
+        demoVennCache[key] = {
+          title: "21-Tag Multi-Domain Demo",
+          seedId: null,
+          shape: "boxes",
+          mae: DATA.demo_2d.mae,
+          fitMs: 0,
+          boxes: DATA.demo_2d.boxes.map(b => ({
+            ...b,
+            id: tagByFull.get(b.tag) ?? null,
+            role: "Demo",
+          })),
+        };
+      } else {
         const picked = [];
         for (const b of DATA.demo_2d.boxes) {
           const id = tagByFull.get(b.tag);
           if (id != null) picked.push({ id, role: "Demo", pO: 1, pS: 1, iou: 1 });
         }
-        const fitRes = optimizeFourierBlobs2D(picked);
-        demoVennCache.blobs = {
+        const fitRes = optimizeVenn2D(picked);
+        demoVennCache[key] = {
           title: "21-Tag Multi-Domain Demo",
           seedId: null,
-          shape: "blobs",
+          shape: state.vennShape,
           mae: fitRes.mae,
           fitMs: fitRes.fitMs,
           boxes: fitRes.boxes,
         };
       }
-      return demoVennCache.blobs;
     }
-    if (!demoVennCache.boxes) {
-      demoVennCache.boxes = {
-        title: "21-Tag Multi-Domain Demo",
-        seedId: null,
-        shape: "boxes",
-        mae: DATA.demo_2d.mae,
-        fitMs: 0,
-        boxes: DATA.demo_2d.boxes.map(b => ({
-          ...b,
-          id: tagByFull.get(b.tag) ?? null,
-          role: "Demo",
-        })),
-      };
-    }
-    return demoVennCache.boxes;
+    return demoVennCache[key];
   }
 
-  function setVennShape(shape) {
-    if (shape !== "blobs" && shape !== "boxes") return;
-    if (state.vennShape === shape) return;
-    state.vennShape = shape;
-    document.querySelectorAll("#vennShapePills button, #fusionShapePills button").forEach(btn => {
-      btn.classList.toggle("active", btn.dataset.shape === shape);
-    });
+  function refitVisibleVenns() {
     if (activeVenn) {
       pinnedVennTag = null;
       hoveredItem = null;
@@ -2654,13 +2674,33 @@
       const fitRes = optimizeVenn2D(fusionPicked);
       const coh = fusionVennState ? fusionVennState.coherence : 1;
       fusionVennState = { ...fitRes, coherence: coh, hoveredTag: null };
-      const unit = shape === "blobs"
+      const unit = state.vennShape === "blobs"
         ? (fitRes.boxes.length === 1 ? "blob" : "blobs")
         : (fitRes.boxes.length === 1 ? "box" : "boxes");
       document.getElementById("fusionVennStats").textContent =
         `${fitRes.boxes.length} ${unit} · avg fit error ${(fitRes.mae * 100).toFixed(1)}% · ${fitRes.fitMs}ms`;
       if (state.activeView === "fusion") drawFusionVenn();
     }
+  }
+
+  function setVennShape(shape) {
+    if (shape !== "blobs" && shape !== "boxes") return;
+    if (state.vennShape === shape) return;
+    state.vennShape = shape;
+    document.querySelectorAll("#vennShapePills button, #fusionShapePills button").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.shape === shape);
+    });
+    refitVisibleVenns();
+  }
+
+  function setVennSource(source) {
+    if (source !== "model" && source !== "empirical") return;
+    if (state.vennSource === source) return;
+    state.vennSource = source;
+    document.querySelectorAll("#vennSourcePills button, #fusionSourcePills button").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.source === source);
+    });
+    refitVisibleVenns();
   }
 
   document.getElementById("fusionShapePills").onclick = e => {
@@ -2670,6 +2710,14 @@
   document.getElementById("vennShapePills").onclick = e => {
     const b = e.target.closest("button[data-shape]");
     if (b) setVennShape(b.dataset.shape);
+  };
+  document.getElementById("fusionSourcePills").onclick = e => {
+    const b = e.target.closest("button[data-source]");
+    if (b) setVennSource(b.dataset.source);
+  };
+  document.getElementById("vennSourcePills").onclick = e => {
+    const b = e.target.closest("button[data-source]");
+    if (b) setVennSource(b.dataset.source);
   };
 
   function ensureActiveVenn() {
@@ -2691,6 +2739,7 @@
     const shapeNoun = state.vennShape === "blobs" ? "Fourier polar blobs" : "2D boxes";
     document.querySelectorAll("#mapModePills button").forEach(x => x.classList.toggle("active", x.dataset.mode === state.mapMode));
     document.querySelectorAll("#vennShapePills button, #fusionShapePills button").forEach(x => x.classList.toggle("active", x.dataset.shape === state.vennShape));
+    document.querySelectorAll("#vennSourcePills button, #fusionSourcePills button").forEach(x => x.classList.toggle("active", x.dataset.source === state.vennSource));
     document.getElementById("vennSubbar").classList.toggle("active", isVenn);
     document.getElementById("vennRoster").classList.toggle("active", isVenn);
     document.getElementById("mapSearch").style.display = isVenn ? "none" : "";
