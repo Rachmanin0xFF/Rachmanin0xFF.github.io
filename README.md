@@ -1,4 +1,4 @@
-What's up! This is the repo for my personal website. You can visit it at [www.adamlastowka.com](www.adamlastowka.com).
+What's up! This is the repo for my personal website. You can visit it at [www.adamlastowka.com](https://www.adamlastowka.com).
 
 Lemme give you a quick rundown:
 
